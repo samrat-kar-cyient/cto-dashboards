@@ -1,0 +1,8 @@
+# Local workbook inputs and refresh tools are not public assets.
+*.xlsx
+*.xlsm
+*.xls
+*.xlsb
+*.ps1
+*.cmd
+_site/

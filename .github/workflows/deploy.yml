@@ -6,6 +6,13 @@ on:
     paths:
       - index.html
       - portal-data.json
+      - weekly-status/**/*.html
+      - weekly-status/**/*.css
+      - weekly-status/**/*.js
+      - weekly-status/**/*.png
+      - weekly-status/**/*.jpg
+      - weekly-status/**/*.svg
+      - weekly-status/**/*.ico
       - .github/workflows/deploy.yml
   workflow_dispatch:
 
@@ -31,6 +38,14 @@ jobs:
         run: |
           mkdir _site
           cp index.html portal-data.json _site/
+          git ls-files -z -- weekly-status | while IFS= read -r -d '' asset; do
+            case "$asset" in
+              *.html|*.css|*.js|*.png|*.jpg|*.svg|*.ico)
+                mkdir -p "_site/$(dirname "$asset")"
+                cp "$asset" "_site/$asset"
+                ;;
+            esac
+          done
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
