@@ -1,0 +1,669 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CTO Solutions project delivery weekly status</title>
+<style>
+  :root { color-scheme: light; font-family: "Segoe UI", Arial, sans-serif; color: #17283e; background: #f3f6fa; }
+  * { box-sizing: border-box; }
+  [hidden] { display:none !important; }
+  body { margin: 0; }
+  header { background:#123253; color:white; padding:8px max(24px, calc((100% - 1440px)/2)); display:flex; align-items:center; gap:10px 24px; flex-wrap:wrap; }
+  .refresh-date { font-size:13px; font-weight:600; }
+  h1 { font-size:18px; margin:0 0 8px; letter-spacing:-.02em; }
+  .header-summary { display:flex; gap:8px; flex-wrap:wrap; align-items:stretch; }
+  .header-project { background:#20476b; border:1px solid #6c91af; border-radius:7px; padding:5px 9px; display:flex; align-items:center; gap:8px; max-width:100%; }
+  .header-project strong { font-size:13px; color:white; overflow-wrap:anywhere; }
+  .header-fraction { display:grid; gap:1px; min-width:100px; }
+  .header-fraction-row { display:flex; justify-content:space-between; align-items:baseline; gap:12px; color:#e7f2fa; font-size:11px; }
+  .header-fraction-row b { color:white; font-size:13px; font-variant-numeric:tabular-nums; }
+  .header-fraction-row:first-child { border-bottom:1px solid #a7bfd0; padding-bottom:1px; }
+  .header-excluded { color:#ffe2a8; font-size:10px; max-width:50px; }
+  .return-input { min-width:0; width:90px; padding:4px 6px; font-size:12px; }
+  .return-label { color:#e7f2fa; font-size:10px; margin:0; letter-spacing:0; text-transform:none; }
+  .return-project { display:flex; align-items:center; gap:6px; }
+  .return-input[aria-invalid="true"] { border:2px solid #ffba70; }
+  .business-row { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:6px; margin-top:6px; }
+  .business-row .header-project { font-size:11px; flex-direction:column; align-items:stretch; gap:3px; }
+  .business-row .header-fraction { min-width:0; }
+  .view-button { font:inherit; font-size:12px; color:#205f91; background:#fff; border:1px solid #b5cbdc; border-radius:7px; padding:7px 10px; cursor:pointer; }
+  .view-button[aria-pressed="true"] { color:#fff; background:#205f91; }
+  main { max-width: 1440px; margin: auto; padding: 10px 24px 48px; }
+  .toolbar,.card { background: white; border: 1px solid #dfe7ef; border-radius: 12px; box-shadow: 0 3px 14px #203c5a0a; }
+  .toolbar { padding:7px 10px; display:flex; gap:8px 12px; align-items:center; flex-wrap:wrap; }
+  .scope-filters { display:flex; gap:8px; align-items:end; flex-wrap:wrap; }
+  .scope-filters label { margin-bottom:3px; }
+  .scope-filters select { min-width:150px; padding:6px 9px; font-size:13px; }
+  label { display: block; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; color: #5e7085; margin-bottom: 6px; }
+  select,input { font: inherit; color: #1b3047; background: white; border: 1px solid #cbd8e4; border-radius: 7px; padding: 9px 11px; min-width: 190px; }
+  .alert { margin-top: 8px; padding: 8px 12px; border-radius: 8px; background: #fff7e6; border: 1px solid #f2d394; color: #754d08; font-size: 13px; line-height: 1.4; }
+  .scope-status { max-width:100%; }
+  .export-button { font:inherit; font-size:13px; font-weight:600; color:white; background:#205f91; border:0; border-radius:7px; padding:9px 13px; cursor:pointer; margin-left:auto; }
+  .export-button:hover { background:#174c75; }
+  .print-report { display:none; }
+  .section { margin-top: 8px; padding: 14px; }
+  .section-head { display:flex; justify-content:space-between; align-items: flex-start; gap:16px; flex-wrap:wrap; }
+  h2 { font-size: 17px; margin: 0 0 5px; }
+  .muted { color: #687a8e; font-size: 12px; line-height: 1.5; margin: 0; }
+  .legend { display:flex; gap:16px; font-size:12px; color:#52677d; flex-wrap:wrap; }
+  .legend i { width: 18px; height: 3px; display:inline-block; vertical-align:middle; margin-right:5px; border-radius:2px; }
+  .chart-scroll { overflow:hidden; margin-top: 12px; }
+  .weeks { display:flex; gap:28px; flex-wrap:wrap; margin:4px 0 8px 48px; color:#52677d; font-size:12px; }
+  .weeks strong { color:#234464; }
+  svg { display:block; width:100%; height:auto; }
+  .grid { stroke: #e4ebf1; stroke-width: 1; }
+  .week-grid { stroke:#eef2f6; stroke-width:1; }
+  .axis { fill: #718196; font-size: 10px; }
+  .line-plan { fill:none; stroke:#2674ba; stroke-width:3; stroke-linejoin:round; }
+  .line-actual { fill:none; stroke:#db8c20; stroke-width:3; stroke-linejoin:round; }
+  .milestone-line { stroke:#9d5a9e; stroke-width:1.5; stroke-dasharray:4 4; }
+  .milestone-label { fill:#804281; font-size:11px; font-weight:700; }
+  .value-plan, .value-actual { font-size:10px; font-weight:600; paint-order:stroke; stroke:white; stroke-width:3px; stroke-linejoin:round; }
+  .value-plan { fill:#2168a5; }
+  .value-actual { fill:#a86510; }
+  .value-leader { stroke:#9aabba; stroke-width:.7; }
+  .current { fill:#edf7f7; }
+  .milestones { display:flex; flex-wrap:wrap; gap:10px; margin-top:14px; }
+  .milestone-card { border:1px solid #e8d9e9; background:#fcf8fc; border-radius:8px; padding:10px 13px; min-width:190px; font-size:12px; color:#5f4561; }
+  .milestone-card strong { display:block; color:#793e7c; margin-bottom:4px; }
+  .task-filters { display:flex; gap:8px; align-items:end; flex-wrap:wrap; margin-top:16px; }
+  .task-filters > div { min-width:0; }
+  .task-filters select, .task-filters input { min-width:130px; font-size:13px; padding:7px 9px; }
+  .task-filters select { max-width:280px; }
+  .task-filters input { width:180px; }
+  .task-filters button { font:inherit; font-size:13px; color:#205c8a; background:white; border:1px solid #cbd8e4; border-radius:7px; padding:7px 10px; cursor:pointer; white-space:nowrap; }
+  .task-filters button:hover { background:#f3f7fa; }
+  .table-wrap { overflow:auto; max-height:650px; margin-top:16px; border:1px solid #e6ecf2; border-radius:8px; }
+  table { border-collapse:collapse; width:100%; min-width:1100px; font-size:12px; }
+  th { position:sticky; top:0; z-index:1; text-align:left; color:#5b7188; background:#f4f7fa; text-transform:uppercase; font-size:10px; letter-spacing:.06em; }
+  th,td { border-bottom:1px solid #edf1f5; padding:10px 12px; vertical-align:top; }
+  td:first-child { min-width:300px; max-width:530px; line-height:1.45; }
+  tr.subtask td:first-child { padding-left:30px; color:#687b8f; }
+  tr.week-group td { background:#eaf1f7; color:#294e6c; font-weight:700; padding:9px 12px; }
+  .pill { border-radius:20px; background:#e9f1f8; padding:3px 7px; white-space:nowrap; color:#355775; }
+  .invalid { color:#a35700; font-weight:600; }
+  details { margin-top:8px; color:#66798c; }
+  summary { cursor:pointer; color:#2575a9; }
+  .details-grid { display:grid; grid-template-columns: 130px 1fr; gap:4px 10px; margin:8px 0; overflow-wrap:anywhere; }
+  .details-grid dt { color:#6f8192; } .details-grid dd { margin:0; white-space:pre-wrap; }
+  .empty { color:#6a7d8f; padding:24px; text-align:center; }
+  .method { margin-top:16px; font-size:12px; color:#687a8e; line-height:1.65; }
+  @media(max-width:800px) { main { padding:10px 16px 32px; } }
+  @page {
+    size:A4 landscape;
+    margin:10mm;
+    @bottom-right {
+      content:"Page : " counter(page) "/" counter(pages);
+      font-family:"Segoe UI", Arial, sans-serif;
+      font-size:10px;
+      color:#354d61;
+    }
+  }
+  @media print {
+    body > header, body > main { display:none !important; }
+    .print-report { display:block; color:#17283e; }
+    .print-page { break-after:page; page-break-after:always; }
+    .print-page:last-child { break-after:auto; page-break-after:auto; }
+    .print-page h1 { font-size:18px; margin:0 0 5px; }
+    .print-page h2 { font-size:17px; margin:0; }
+    .print-meta, .print-disclosure, .print-legend { font-size:11px; line-height:1.4; margin:5px 0; }
+    .print-status { font-size:14px; font-weight:600; margin:8px 0 2px; }
+    .print-status span { margin-right:20px; }
+    .print-chart svg { width:100%; max-height:130mm; height:auto; }
+    .print-weeks { font-size:11px; margin-top:4px; display:flex; gap:20px; flex-wrap:wrap; }
+    .print-disclosure { color:#354d61; }
+    .print-overview { display:block; }
+    .print-overview h1 { font-size:21px; }
+    .print-overview h2 { margin:14px 0 9px; font-size:18px; }
+    .print-page .print-reporting { font-size:14px; font-weight:700; margin:3px 0 6px; }
+    .print-overview-boxes { display:grid; grid-template-columns:repeat(var(--columns),minmax(0,1fr)); gap:8px; }
+    .overview-card { border:1px solid var(--tone); border-top:4px solid var(--tone); border-radius:7px; background:var(--tint); color:#17283e; padding:8px 10px; display:flex; flex-direction:column; min-width:0; break-inside:avoid; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+    .overview-green { --tone:#167448; --tint:#edf8f1; }
+    .overview-amber { --tone:#9b6100; --tint:#fff7e2; }
+    .overview-red { --tone:#b12a32; --tint:#fff0ef; }
+    .overview-neutral { --tone:#5b6b79; --tint:#f1f4f6; }
+    .overview-card h3 { margin:0; font-size:14px; overflow-wrap:anywhere; }
+    .overview-values { margin:4px 0; }
+    .overview-value { display:flex; justify-content:space-between; align-items:baseline; gap:8px; padding:2px 0; color:#354d61; font-size:11px; }
+    .overview-value:first-child { border-bottom:1px solid #9aafbd; }
+    .overview-value b { color:#17283e; font-size:16px; font-variant-numeric:tabular-nums; }
+    .overview-verdict { color:var(--tone); font-size:11px; font-weight:700; }
+    .overview-excluded { font-size:11px; color:#754d08; margin-top:4px; }
+    .overview-key { display:flex; flex-wrap:wrap; gap:5px 20px; font-size:11px; margin:9px 0 2px; color:#354d61; }
+    .overview-key b { margin-right:4px; }
+  }
+</style>
+</head>
+<body>
+<header><div class="refresh-date" id="refresh-date"></div><div class="header-summary" id="header-summary" aria-label="All projects progress, actual over planned"></div></header>
+<main>
+  <h1>CTO Solutions project delivery weekly status</h1>
+  <div class="alert" id="snapshot-status" role="status">Loading the published snapshot…</div>
+  <p><label for="snapshot-file">Open a local snapshot (JSON or portal-data.js)</label><input id="snapshot-file" type="file" accept=".json,.js,application/json"></p>
+  <p class="muted">A selected file stays in this browser and is not uploaded. Reload the page to return to the published snapshot.</p>
+  <div id="portal-content" hidden>
+  <div class="toolbar">
+    <div class="scope-filters">
+      <div><label for="solution">Project</label><select id="solution"></select></div>
+      <div><label id="category-label" for="category">Structure</label><select id="category"></select></div>
+    </div>
+    <div class="scope-status" id="stats" aria-live="polite"></div>
+    <button class="view-button" id="business-view" type="button" aria-pressed="false">Business-weighted view</button>
+    <button class="export-button" id="export-pdf" type="button" title="Choose Save as PDF; the report title adds the reporting week and Friday date for the browser's filename suggestion. Turn off Headers and footers to omit file URLs. Report page numbers are included.">Print / save PDF · all projects</button>
+  </div>
+  <div class="business-row" id="business-summary" aria-live="polite"></div>
+  <p class="muted" id="business-note"></p>
+  <div id="weight-warning" class="alert" hidden role="alert"></div>
+  <div id="warning" class="alert" hidden></div>
+  <section class="section card">
+    <div class="section-head"><div><h2>Week-on-week progress</h2><p class="muted" id="chart-subtitle"></p></div>
+      <div class="legend"><span><i style="background:#2674ba"></i>Planned</span><span><i style="background:#db8c20"></i>Actual estimate</span><span><i style="background:#9d5a9e"></i>Milestone</span></div></div>
+    <p class="muted">Labels show planned and estimated actual percentages. Week numbers use ISO weeks (Monday–Sunday); dates are Fridays.</p>
+    <div class="chart-scroll" id="chart"></div>
+    <div class="weeks" id="weeks"></div>
+    <h2>Milestones</h2>
+    <p class="muted">Target dates for the selected solution and category.</p>
+    <div class="milestones" id="milestones"></div>
+    <div class="method">Schedule progress follows equally weighted production tasks' working-day schedules; informational subtasks and invalid schedules are excluded. Business view averages each project's overall progress using its dollar-return share, independent of scope filters. Contributions are percentage points of portfolio completion, not a project's intrinsic completion. Actual history is estimated from current status and dates, not saved history. Dollar returns are saved locally in this browser; no workbook edits or uploads.</div>
+  </section>
+  <section class="section card">
+    <div class="section-head"><div><h2>Detailed tasks</h2><p class="muted" id="task-count" aria-live="polite"></p></div></div>
+    <div class="task-filters">
+      <div><label for="task-status">Status</label><select id="task-status"></select></div>
+      <div><label for="task-assignee">Assignee</label><select id="task-assignee"></select></div>
+      <div><label for="task-category">Category</label><select id="task-category"></select></div>
+      <div><label for="completion-week">Planned completion week</label><select id="completion-week"></select></div>
+      <div><label for="search">Search tasks</label><input id="search" type="search" placeholder="Search task or notes"></div>
+      <button id="clear-task-filters" type="button">Clear task filters</button>
+    </div>
+    <p class="muted" style="margin-top:10px">Tasks are grouped by their own planned completion date. The current week is selected on load; choose all weeks to include missing or invalid dates.</p>
+    <div class="table-wrap"><table><thead><tr><th>Task</th><th>Category</th><th>Status</th><th>Progress</th><th>Plan start</th><th>Plan end</th><th>Actual end</th><th>Assignee</th></tr></thead><tbody id="tasks"></tbody></table></div>
+    <p class="method">This page uses a snapshot, not live workbook data. For PDF export, choose <strong>Save as PDF</strong> and turn off <strong>Headers and footers</strong> in the browser's print settings to omit browser-added URLs.</p>
+  </section>
+  </div>
+</main>
+<div class="print-report" id="print-report"></div>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  let activeController, selectionVersion = 0;
+  function parseSnapshot(text) {
+    const trimmed = text.trim().replace(/^\uFEFF/, '');
+    const json = trimmed.startsWith('window.PORTAL_DATA = ')
+      ? trimmed.slice('window.PORTAL_DATA = '.length).replace(/;\s*$/, '')
+      : trimmed;
+    const data = JSON.parse(json);
+    if (!data || !Array.isArray(data.tasks) || !data.tasks.length ||
+        data.tasks.some(t => !t || typeof t.solution !== 'string' || !t.fields || typeof t.fields !== 'object' || Array.isArray(t.fields)) ||
+        (data.projects !== undefined && (!Array.isArray(data.projects) || !data.projects.length ||
+          data.projects.some(p => !p || typeof p.id !== 'string' || typeof p.label !== 'string'))) ||
+        (data.milestones !== undefined && (!Array.isArray(data.milestones) ||
+          data.milestones.some(m => !m || typeof m.solution !== 'string' || typeof m.id !== 'string' ||
+            typeof m.scope !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(m.date) ||
+            !(m.categories === null || (Array.isArray(m.categories) && m.categories.every(c => typeof c === 'string'))))))) {
+      throw new Error('Snapshot has no tasks or an invalid format. See the portal README for the required structure.');
+    }
+    return data;
+  }
+  function useSnapshot(text, message) {
+    const data = parseSnapshot(text);
+    if (activeController) activeController.abort();
+    activeController = new AbortController();
+    $('portal-content').hidden = false;
+    $('snapshot-status').textContent = message;
+    start(data, activeController.signal);
+  }
+  $('snapshot-file').addEventListener('change', async event => {
+    const file = event.target.files[0];
+    if (!file) return;
+    const version = ++selectionVersion;
+    try {
+      const text = await file.text();
+      if (version === selectionVersion) useSnapshot(text, 'Showing a local snapshot. It was not uploaded.');
+    } catch (error) {
+      if (version === selectionVersion) $('snapshot-status').textContent = `Could not open snapshot: ${error.message}`;
+    }
+    event.target.value = '';
+  });
+  const initialVersion = selectionVersion;
+  fetch('portal-data.json', {cache:'no-store'}).then(response => {
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response.text();
+  }).then(text => {
+    if (selectionVersion === initialVersion) useSnapshot(text, 'Showing the published snapshot. It is not live workbook data.');
+  }).catch(error => {
+    if (selectionVersion === initialVersion) $('snapshot-status').textContent =
+      `No published snapshot available (${error.message}). Choose a local snapshot to view it without uploading.`;
+  });
+  function start(data, signal) {
+  const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const date = value => {
+    if (typeof value !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(value)) return null;
+    const [y,m,d] = value.split('-').map(Number);
+    const result = new Date(y,m-1,d);
+    return result.getFullYear() === y && result.getMonth() === m-1 && result.getDate() === d ? result : null;
+  };
+  const day = value => new Date(value.getFullYear(),value.getMonth(),value.getDate());
+  const addDays = (value,n) => new Date(value.getFullYear(),value.getMonth(),value.getDate()+n);
+  const weekdayCount = (a,b) => {
+    if (b < a) return 0;
+    let count = 0;
+    for (let d=day(a); d<=b; d=addDays(d,1)) if (d.getDay() !== 0 && d.getDay() !== 6) count++;
+    return count;
+  };
+  const fmt = d => d ? d.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}) : '—';
+  const pct = n => Number.isFinite(n) ? `${(n*100).toFixed(1)}%` : '—';
+  const category = t => String(t.category || '').trim() || 'Unspecified';
+  const isProduction = t => String(t.fields.TYPE || '').trim().toLowerCase() === 'production';
+  const isSubtask = t => String(t.fields.TYPE || '').trim().toLowerCase() === 'subtask';
+  const schedule = t => {
+    const start = date(t.fields['PLAN START']), end = date(t.fields['PLAN END']);
+    return start && end && end >= start && weekdayCount(start,end)>0 ? {start,end} : null;
+  };
+  const progress = t => {
+    const p = Number(t.fields.PROGRESS);
+    return String(t.fields['DEV STATUS'] || '').trim().toLowerCase() === 'done' ? 1 :
+      (t.fields.PROGRESS !== null && t.fields.PROGRESS !== '' && Number.isFinite(p) ? Math.max(0,Math.min(1,p)) : 0);
+  };
+  const planned = (t,asOf) => {
+    const s = schedule(t);
+    if (asOf < s.start) return 0;
+    if (asOf >= s.end) return 1;
+    return weekdayCount(s.start,asOf)/weekdayCount(s.start,s.end);
+  };
+  const actual = (t,asOf,today) => {
+    const s = schedule(t);
+    const start = date(t.fields['ACTUAL START']) || s.start;
+    const done = String(t.fields['DEV STATUS'] || '').trim().toLowerCase() === 'done';
+    const end = date(t.fields['ACTUAL END']) || s.end;
+    if (done && end <= asOf) return 1;
+    if (!done && asOf >= today) return progress(t);
+    if (asOf < start) return 0;
+    const denominator = weekdayCount(start,done ? end : today);
+    if (!denominator) return 0;
+    return (done ? 1 : progress(t))*Math.min(1,weekdayCount(start,asOf)/denominator);
+  };
+  const today = day(new Date());
+  const friday = d => addDays(d,(5-d.getDay()+7)%7);
+  const isoWeek = d => {
+    const utc = new Date(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate()));
+    utc.setUTCDate(utc.getUTCDate()+4-(utc.getUTCDay() || 7));
+    const yearStart = new Date(Date.UTC(utc.getUTCFullYear(),0,1));
+    return Math.ceil(((utc-yearStart)/86400000+1)/7);
+  };
+  const weekForDate = d => {
+    if (!d) return {key:'__missing__', label:'Missing or invalid completion date', start:null};
+    const monday=addDays(d,-((d.getDay()+6)%7)), sunday=addDays(monday,6);
+    const year=addDays(monday,3).getFullYear(), week=String(isoWeek(d)).padStart(2,'0');
+    return {key:`${year}-W${week}`, label:`${year}-W${week} · ${fmt(monday)} – ${fmt(sunday)}`, start:monday};
+  };
+  const reportingWeek=weekForDate(today), reportingWeekEnding=addDays(reportingWeek.start,4);
+  const [reportingYear,reportingWeekNumber]=reportingWeek.key.split('-W');
+  const reportingMonth=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][reportingWeekEnding.getMonth()];
+  const reportingDay=String(reportingWeekEnding.getDate()).padStart(2,'0');
+  const printFilenameTitle=`CTO-sol-status-W${reportingWeekNumber}-${reportingYear}-${reportingMonth}-${reportingDay}`;
+  let printBaseTitle=null;
+  function setPrintTitle() {
+    if (printBaseTitle===null) printBaseTitle=document.title;
+    document.title=printFilenameTitle;
+  }
+  function restorePrintTitle() {
+    if (printBaseTitle!==null) {
+      document.title=printBaseTitle;
+      printBaseTitle=null;
+    }
+  }
+  const completionWeek = task => weekForDate(date(task.fields['PLAN END']));
+  const status = (t) => t.fields['DEV STATUS'] || 'Unspecified';
+  const assignee = t => String(t.fields.ASSIGNEE || '').trim() || 'Unassigned';
+  const filterKey = value => String(value).trim().toLowerCase();
+  const tasksForSelection = () => data.tasks.filter(t => t.solution === $('solution').value && ($('category').value === '__all__' || category(t) === $('category').value));
+  const projects = Array.isArray(data.projects) ? data.projects : [...new Set(data.tasks.map(t=>t.solution))].map(id=>({id,label:id,categoryLabel:'Category'}));
+  const storageKey='pages-weekly-status-dollar-returns-v1';
+  const defaultReturns={};
+  let returns=Object.assign(Object.create(null),defaultReturns), storageError='', businessView=false;
+  try {
+    const saved=localStorage.getItem(storageKey);
+    if (saved) {
+      const parsed=JSON.parse(saved);
+      if (!parsed || typeof parsed!=='object' || Array.isArray(parsed) || Object.values(parsed).some(v=>typeof v!=='string')) throw new Error('Invalid saved return values');
+      returns=Object.assign(Object.create(null),defaultReturns,parsed);
+    }
+  } catch (error) { storageError=`Cannot load dollar returns: ${error.message}. Re-enter values; local persistence may be unavailable.`; }
+  function metrics(project,point=today) {
+    const production=data.tasks.filter(t=>t.solution===project.id && isProduction(t)), valid=production.filter(schedule);
+    return {valid,excluded:production.length-valid.length,plan:valid.length ? valid.reduce((s,t)=>s+planned(t,point),0)/valid.length : NaN,
+      act:valid.length ? valid.reduce((s,t)=>s+actual(t,point,today),0)/valid.length : NaN};
+  }
+  function weights() {
+    const entries=projects.map(p=>{
+      const raw=String(returns[p.id] ?? '').trim(), value=Number(raw);
+      const valid=/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw) && Number.isFinite(value) && value>=0;
+      return {project:p,value,valid,missing:raw===''};
+    });
+    const invalid=entries.filter(e=>!e.valid);
+    if (invalid.length) return {ok:false,message:`Enter a finite, nonnegative dollar return for every project (zero is allowed). ${invalid.map(e=>`${e.project.label}: ${e.missing?'unset':'invalid'}`).join('; ')}.`,entries};
+    const total=entries.reduce((s,e)=>s+e.value,0);
+    if (!Number.isFinite(total)) return {ok:false,message:'Cumulative dollar return is too large. Reduce values to a finite total.',entries};
+    if (total<=0) return {ok:false,message:'Cumulative dollar return is zero. At least one project must have a positive return.',entries};
+    const unavailable=entries.filter(e=>e.value>0 && !Number.isFinite(metrics(e.project).plan));
+    if (unavailable.length) return {ok:false,message:`Business progress unavailable: ${unavailable.map(e=>e.project.label).join(', ')} has a positive return but no valid scheduled production tasks.`,entries};
+    return {ok:true,total,entries:entries.map(e=>({...e,share:e.value/total}))};
+  }
+  function weighted(point=today,w=weights()) {
+    if (!w.ok) return {plan:NaN,act:NaN,contributions:[]};
+    const contributions=w.entries.map(e=>{
+      const m=metrics(e.project,point);
+      return {...e,plan:e.share===0 ? 0 : m.plan*e.share,act:e.share===0 ? 0 : m.act*e.share};
+    });
+    return {plan:contributions.reduce((s,e)=>s+e.plan,0),act:contributions.reduce((s,e)=>s+e.act,0),contributions};
+  }
+  const points=n=>Number.isFinite(n) ? `${(n*100).toFixed(1)} pp` : '—';
+  const money=n=>Number.isFinite(n) ? n.toLocaleString('en-US',{style:'currency',currency:'USD'}) : 'Unavailable';
+  const returnNote=e=>e.valid ? `Business return: ${money(e.value)}` : e.missing ? 'Business return: unset' : 'Business return: invalid (must be finite and nonnegative)';
+  function valueBox(label,act,plan,contribution=false) {
+    return `<div class="header-project"><strong>${escape(label)}</strong><div class="header-fraction"><div class="header-fraction-row"><span>Actual est.</span><b>${contribution?points(act):pct(act)}</b></div><div class="header-fraction-row"><span>Planned</span><b>${contribution?points(plan):pct(plan)}</b></div></div></div>`;
+  }
+  function renderBusiness() {
+    const w=weights(), m=weighted(today,w);
+    $('business-summary').hidden=!businessView;
+    $('business-note').hidden=!businessView;
+    $('business-summary').innerHTML=valueBox('Business portfolio',m.act,m.plan)+(w.ok ? m.contributions.map(e=>valueBox(`${e.project.label} contribution · ${pct(e.share)} share`,e.act,e.plan,true)).join('') : '');
+    $('business-note').textContent=w.ok ? `Total return: ${money(w.total)} · Contributions sum to portfolio progress; all projects, no scope filtering.` : 'Business progress is unavailable until all project returns are valid and the total is positive.';
+    $('weight-warning').hidden=(w.ok && !storageError) || (!businessView && !storageError && projects.every(p=>!(returns[p.id]||'').trim()));
+    $('weight-warning').textContent=[storageError,w.ok?'':w.message].filter(Boolean).join(' ');
+    document.querySelectorAll('.return-input').forEach(input=>{
+      input.setAttribute('aria-invalid',String(!w.entries.find(e=>e.project.id===input.dataset.project)?.valid));
+    });
+    $('business-view').setAttribute('aria-pressed',String(businessView));
+    $('business-view').textContent=businessView ? 'Schedule view' : 'Business-weighted view';
+    return w;
+  }
+  $('solution').innerHTML = projects.map(p=>`<option value="${escape(p.id)}">${escape(p.label)}</option>`).join('');
+  function progressBox(label, production) {
+    const valid=production.filter(schedule), excluded=production.length-valid.length;
+    const mean=fn=>valid.length ? valid.reduce((sum,t)=>sum+fn(t,today,today),0)/valid.length : NaN;
+    return `<div class="header-project"><strong>${escape(label)}</strong><div class="header-fraction"><div class="header-fraction-row"><span>Actual est.</span><b>${pct(mean(actual))}</b></div><div class="header-fraction-row"><span>Planned</span><b>${pct(mean(planned))}</b></div></div>${excluded ? `<div class="header-excluded">${excluded} excluded</div>` : ''}</div>`;
+  }
+  function renderHeader() {
+    $('header-summary').innerHTML=projects.map(p=>{
+      const production=data.tasks.filter(t=>t.solution===p.id && isProduction(t));
+      return `<div class="return-project">${progressBox(p.label,production)}<div><label class="return-label" for="return-${escape(p.id)}">${escape(p.label)} return $</label><input class="return-input" id="return-${escape(p.id)}" data-project="${escape(p.id)}" type="text" inputmode="decimal" placeholder="Unset" value="${escape(returns[p.id] ?? '')}"></div></div>`;
+    }).join('');
+  }
+  const milestoneTargets = data.milestones || [];
+  const milestonesForSelection = () => milestoneTargets.filter(m =>
+    m.solution === $('solution').value &&
+    ($('category').value === '__all__' || m.categories === null || m.categories.includes($('category').value.trim().toLowerCase()))
+  );
+  function setCategories() {
+    const sol = $('solution').value;
+    $('category-label').textContent = projects.find(p=>p.id===sol)?.categoryLabel || 'Category';
+    const categories = [...new Set(data.tasks.filter(t => t.solution === sol).map(category))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
+    $('category').innerHTML = '<option value="__all__">All categories</option>' + categories.map(c=>`<option value="${escape(c)}">${escape(c)}</option>`).join('');
+  }
+  const taskFilters = [
+    {id:'task-status', all:'All statuses', value:status},
+    {id:'task-assignee', all:'All assignees', value:assignee},
+    {id:'task-category', all:'All categories', value:category}
+  ];
+  function syncTaskFilters() {
+    const selected=tasksForSelection();
+    for (const filter of taskFilters) {
+      const select=$(filter.id), previous=select.value, options=new Map();
+      for (const task of selected) {
+        const label=String(filter.value(task)).trim(), key=filterKey(label);
+        if (!options.has(key)) options.set(key,label);
+      }
+      const values=[...options].sort((a,b)=>a[1].localeCompare(b[1],undefined,{numeric:true,sensitivity:'base'}));
+      select.innerHTML=`<option value="__all__">${filter.all}</option>`+values.map(([key,label])=>`<option value="${escape(key)}">${escape(label)}</option>`).join('');
+      select.value=options.has(previous) ? previous : '__all__';
+    }
+    syncCompletionWeeks(selected);
+  }
+  function syncCompletionWeeks(selected=tasksForSelection()) {
+    const select=$('completion-week'), current=weekForDate(today), previous=select.value || current.key, weeks=new Map();
+    const previousLabel=select.selectedOptions[0]?.textContent;
+    weeks.set(current.key,current);
+    for (const task of selected) {
+      const week=completionWeek(task);
+      if (!weeks.has(week.key)) weeks.set(week.key,week);
+    }
+    if (previous !== '__all__' && !weeks.has(previous)) {
+      const match=/^(\d{4})-W(\d{2})$/.exec(previous);
+      const jan4=match ? new Date(Number(match[1]),0,4) : null;
+      const start=jan4 ? addDays(jan4,-((jan4.getDay()+6)%7)+(Number(match[2])-1)*7) : null;
+      weeks.set(previous,{key:previous,label:previousLabel || previous,start});
+    }
+    const values=[...weeks.values()].sort((a,b)=>a.start && b.start ? a.start-b.start : a.start ? -1 : b.start ? 1 : 0);
+    select.innerHTML='<option value="__all__">All completion weeks</option>'+values.map(week=>`<option value="${escape(week.key)}">${escape(week.label)}</option>`).join('');
+    select.value=previous;
+  }
+  function chartHorizon(tasks, milestones) {
+    if (!tasks.length && !milestones.length) return null;
+    const firstDate = new Date(Math.min(...tasks.map(t=>schedule(t).start.getTime()),...milestones.map(m=>date(m.date).getTime()),today.getTime()));
+    let first = friday(firstDate);
+    if (first > firstDate) first = addDays(first,-7);
+    const last = friday(new Date(Math.max(...tasks.map(t=>schedule(t).end.getTime()),...milestones.map(m=>date(m.date).getTime()),today.getTime())));
+    return {first,last};
+  }
+  function chart(tasks, milestones, chartElement=$('chart'), weeksElement=$('weeks'), chartWidth=null, range=null, measure=null) {
+    if (!tasks.length && !milestones.length) { chartElement.innerHTML='<div class="empty">No production tasks with valid planned dates or milestones in this selection.</div>'; weeksElement.innerHTML=''; return; }
+    const {first,last} = range || chartHorizon(tasks,milestones);
+    const weeks=[];
+    for (let d=first; d<=last; d=addDays(d,7)) {
+      const current = addDays(d,-4)<=today && addDays(d,2)>=today;
+      const point = current ? today : d;
+      const plan = measure ? measure(point).plan : tasks.length ? tasks.reduce((sum,t)=>sum+planned(t,point),0)/tasks.length : null;
+      const act = !tasks.length || addDays(d,-4)>today ? null : measure ? measure(point).act : tasks.reduce((sum,t)=>sum+actual(t,point,today),0)/tasks.length;
+      weeks.push({d,current,plan,act});
+    }
+    const left=42, right=26;
+    const width=chartWidth || Math.max(180,Math.floor(chartElement.clientWidth));
+    const spacing=(width-left-right)/Math.max(1,weeks.length-1);
+    const axisLanes=Math.max(1,Math.ceil(42/spacing));
+    const milestoneLanes=[];
+    const utcDay = d => Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000;
+    const x=i=>left+(width-left-right)*(weeks.length===1 ? .5 : i/(weeks.length-1));
+    const targetLabels=milestones.map(m=>{
+      const target=date(m.date), mx=x((utcDay(target)-utcDay(first))/7);
+      const labelX=Math.max(65,Math.min(width-65,mx));
+      let lane=0;
+      while (milestoneLanes[lane]?.some(v=>Math.abs(v-labelX)<125)) lane++;
+      (milestoneLanes[lane] ||= []).push(labelX);
+      return {m,target,mx,labelX,lane};
+    });
+    const top=34+milestoneLanes.length*38, bottom=32+axisLanes*34, height=top+(measure ? 160 : 260)+bottom;
+    const y=n=>top+(1-n)*(height-top-bottom);
+    let svg=`<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Weekly planned and estimated actual progress">`;
+    const ci=weeks.findIndex(w=>w.current);
+    if(ci>=0) svg+=`<rect class="current" x="${x(ci)-Math.min(22,spacing/2)}" y="${top}" width="${Math.min(44,spacing)}" height="${height-top-bottom}"/>`;
+    weeks.forEach((w,i)=>{svg+=`<line class="week-grid" x1="${x(i)}" y1="${top}" x2="${x(i)}" y2="${height-bottom}"/>`;});
+    for(let i=0;i<=4;i++){const v=i/4; svg+=`<line class="grid" x1="${left}" y1="${y(v)}" x2="${width-right}" y2="${y(v)}"/><text class="axis" x="${left-8}" y="${y(v)+4}" text-anchor="end">${i*25}%</text>`;}
+    targetLabels.forEach(({m,target,mx,labelX,lane}) => {
+      const label = `${m.id}: ${m.scope} · ${fmt(target)}`;
+      svg+=`<g class="milestone-marker" data-milestone="${escape(m.id)}" data-date="${escape(m.date)}"><title>${escape(label)}</title><line class="milestone-line" x1="${mx}" y1="${top}" x2="${mx}" y2="${height-bottom}"/><text class="milestone-label" x="${labelX}" y="${16+lane*38}" text-anchor="middle">${escape(m.id)} · ${escape(m.scope)}</text><text class="milestone-label" x="${labelX}" y="${31+lane*38}" text-anchor="middle">${escape(fmt(target))}</text></g>`;
+    });
+    const path=(key)=>weeks.map((w,i)=>w[key]===null?'':`${i===0?'M':'L'}${x(i).toFixed(1)},${y(w[key]).toFixed(1)}`).join(' ');
+    svg+=`<path class="line-plan" d="${path('plan')}"/><path class="line-actual" d="${path('act')}"/>`;
+    const boxes=[];
+    weeks.forEach((w,i)=>{
+      const axisY=height-bottom+17+(i%axisLanes)*34;
+      svg+=`<g class="week-axis" data-week="${isoWeek(w.d)}"><text class="axis" x="${x(i)}" y="${axisY}" text-anchor="middle">W${isoWeek(w.d)}</text><text class="axis" x="${x(i)}" y="${axisY+14}" text-anchor="middle">${escape(w.d.toLocaleDateString('en-GB',{day:'2-digit',month:'short'}))}</text></g>`;
+      for(const [key,color] of [['plan','#2674ba'],['act','#db8c20']]) {
+        if(w[key]===null) continue;
+        const px=x(i), py=y(w[key]), text=pct(w[key]), half=text.length*3.1+2;
+        let placed=null;
+        for(let distance=12; distance<=300 && !placed; distance+=14) {
+          for(const direction of (key==='plan'?[-1,1]:[1,-1])) {
+            for(const dx of [0,-10,10,-20,20]) {
+              const lx=Math.max(half,Math.min(width-half,px+dx)), ly=py+direction*distance;
+              const box={left:lx-half,right:lx+half,top:ly-10,bottom:ly+3};
+              if(box.top<top+2 || box.bottom>height-bottom-2 || boxes.some(b=>box.left<b.right && box.right>b.left && box.top<b.bottom && box.bottom>b.top)) continue;
+              placed={lx,ly,box}; break;
+            }
+            if(placed) break;
+          }
+        }
+        if(!placed) { placed={lx:px,ly:Math.max(top+12,Math.min(height-bottom-4,py-12))}; }
+        if(placed.box) boxes.push(placed.box);
+        svg+=`<g class="curve-point" data-series="${key}" data-week="${isoWeek(w.d)}"><circle cx="${px}" cy="${py}" r="3.5" fill="${color}"><title>${fmt(w.d)}: ${key==='plan'?'Planned':'Actual estimate'} ${text}</title></circle><line class="value-leader" x1="${px}" y1="${py}" x2="${placed.lx}" y2="${placed.ly-3}"/><text class="${key==='plan'?'value-plan':'value-actual'}" x="${placed.lx}" y="${placed.ly}" text-anchor="middle">${escape(text)}</text></g>`;
+      }
+    });
+    chartElement.innerHTML=svg+'</svg>';
+    if (!tasks.length) { weeksElement.innerHTML='<span>No production tasks with valid planned dates; milestone targets are shown above.</span>'; return; }
+    const mean = (fn,point) => measure ? measure(point)[fn===planned?'plan':'act'] : tasks.reduce((sum,t)=>sum+fn(t,point,today),0)/tasks.length;
+    const previous = addDays(friday(today),-7);
+    weeksElement.innerHTML = `<span><strong>Previous week · ${escape(fmt(previous))}</strong> &nbsp; Planned ${pct(mean(planned,previous))} &nbsp; Actual estimate ${pct(mean(actual,previous))}</span>`+
+      `<span><strong>Current week · ${escape(fmt(today))}</strong> &nbsp; Planned ${pct(mean(planned,today))} &nbsp; Actual estimate ${pct(mean(actual,today))}</span>`;
+  }
+  function overviewBox(label,act,plan,note='',contribution=false) {
+    const gap=plan-act, tolerance=Number.EPSILON*8;
+    const state=contribution ? ['neutral',Number.isFinite(act) && Number.isFinite(plan) ? 'Contribution, not intrinsic completion' : 'Contribution unavailable'] : !Number.isFinite(gap) ? ['neutral','Unavailable'] : gap<=tolerance ? ['green','On or ahead'] : gap<=0.1+tolerance ? ['amber','Behind by ≤ 10 pp'] : ['red','Behind by > 10 pp'];
+    return `<div class="overview-card overview-${state[0]}"><h3>${escape(label)}</h3><div class="overview-values"><div class="overview-value"><span>Actual est.</span><b>${contribution?points(act):pct(act)}</b></div><div class="overview-value"><span>Planned</span><b>${contribution?points(plan):pct(plan)}</b></div></div><div class="overview-verdict">${escape(state[1])}</div>${note ? `<div class="overview-excluded">${escape(note)}</div>` : ''}</div>`;
+  }
+  function buildPrintReport() {
+    const refreshed=date(String(data.refreshedAt || '').slice(0,10));
+    const refreshLabel=refreshed ? `${fmt(refreshed)} · ${weekForDate(refreshed).key}` : 'Unavailable';
+    const reportingHeading=`<h2 class="print-reporting">Reporting week: ${escape(reportingWeek.key)} · Week ending (Friday): ${escape(fmt(reportingWeekEnding))}</h2>`;
+    const report=$('print-report');
+    report.innerHTML='';
+    const w=weights(), portfolio=weighted(today,w);
+    const dollarTotal=w.entries.every(e=>e.valid) ? w.entries.reduce((sum,e)=>sum+e.value,0) : NaN;
+    const overviewBatch=4;
+    for (let offset=0; offset<projects.length; offset+=overviewBatch) {
+      const currentProjects=projects.slice(offset,offset+overviewBatch);
+      const columns=Math.min(4,currentProjects.length);
+      const overview=document.createElement('section');
+      overview.className='print-page print-overview';
+      overview.innerHTML=`<h1>CTO Solutions project delivery weekly status</h1>
+         ${reportingHeading}
+        <p class="print-meta">Refreshed: ${escape(refreshLabel)} · Status as of ${escape(fmt(today))} · ISO weeks (Monday–Sunday)</p>
+        <h2>Schedule progress · Actual over planned${projects.length>overviewBatch ? ` · ${Math.floor(offset/overviewBatch)+1} of ${Math.ceil(projects.length/overviewBatch)}` : ''}</h2>
+        <div class="print-overview-boxes schedule-overview" style="--columns:${columns}"></div>
+        <h2>Business-weighted progress · All projects</h2>
+        <div class="print-overview-boxes business-overview" style="--columns:${Math.min(4,currentProjects.length+1)}"></div>
+        <p class="print-disclosure business-disclosure"></p>
+        <div class="overview-key"><span><b>On or ahead</b> Actual ≥ planned</span><span><b>Amber</b> Behind by ≤ 10 percentage points</span><span><b>Red</b> Behind by &gt; 10 percentage points</span><span><b>Unavailable</b> No valid schedule</span></div>
+        <p class="print-disclosure">Actual values are estimates. Status uses unrounded values. Schedule percentages equally weight production tasks; informational subtasks and invalid schedules are excluded. All following project charts are schedule-only.</p>`;
+      overview.querySelector('.schedule-overview').innerHTML=currentProjects.map(project=>{
+        const m=metrics(project);
+        return overviewBox(project.label,m.act,m.plan,m.excluded ? `${m.excluded} excluded: invalid planned dates` : '');
+      }).join('');
+      overview.querySelector('.business-overview').innerHTML=overviewBox('Portfolio',portfolio.act,portfolio.plan)+(w.ok ? portfolio.contributions.filter(e=>currentProjects.some(p=>p.id===e.project.id)).map(e=>overviewBox(`${e.project.label} contribution`,e.act,e.plan,`${returnNote(e)} · ${pct(e.share)} share`,true)).join('') : w.entries.filter(e=>currentProjects.some(p=>p.id===e.project.id)).map(e=>overviewBox(`${e.project.label} contribution`,NaN,NaN,returnNote(e),true)).join(''));
+      overview.querySelector('.business-disclosure').textContent=w.ok ? `Portfolio dollar return: ${money(dollarTotal)}. Contributions (percentage points) sum to portfolio progress; they are not each project's own completion. Dollar returns supplied locally; portfolio = sum(return × project progress) / total return.` : `Portfolio dollar return: ${money(dollarTotal)}. Business-weighted progress unavailable. ${w.message}`;
+      report.appendChild(overview);
+    }
+    for (const project of projects) {
+      const production=data.tasks.filter(t=>t.solution===project.id && isProduction(t));
+      const valid=production.filter(schedule), excluded=production.length-valid.length;
+      const mean=fn=>valid.length ? valid.reduce((sum,t)=>sum+fn(t,today,today),0)/valid.length : NaN;
+      const milestones=milestoneTargets.filter(m=>m.solution===project.id);
+      const horizon=chartHorizon(valid,milestones);
+      const ranges=[];
+      if (horizon) {
+        for (let first=horizon.first; first<=horizon.last;) {
+          const end=addDays(first,19*7), last=end<horizon.last ? end : horizon.last;
+          ranges.push({first,last});
+          if (last>=horizon.last) break;
+          first=last;
+        }
+      } else ranges.push(null);
+      ranges.forEach((range,index)=>{
+        const page=document.createElement('section');
+        page.className='print-page';
+        page.innerHTML=`<h1>CTO Solutions project delivery weekly status</h1>
+         ${reportingHeading}
+        <p class="print-meta">Refreshed: ${escape(refreshLabel)} · Status as of ${escape(fmt(today))} · ISO weeks (Monday–Sunday), chart dates are Fridays</p>
+        <h2>${escape(project.label)} · All categories${ranges.length>1 ? ` · Chart ${index+1} of ${ranges.length}` : ''}</h2>
+        <div class="print-status"><span>Actual estimate: ${pct(mean(actual))}</span><span>Planned: ${pct(mean(planned))}</span><span>${valid.length} scheduled production tasks${excluded ? ` · ${excluded} excluded for invalid planned dates` : ''}</span></div>
+        <p class="print-legend">Blue: Planned &nbsp; · &nbsp; Orange: Actual estimate &nbsp; · &nbsp; Purple: Milestone</p>
+        <div class="print-chart"></div><div class="print-weeks"></div>
+        <p class="print-disclosure">Planned progress follows working-day schedules. Actual history is an estimate interpolated from current status and available actual dates, not saved history. Production tasks are equally weighted; informational subtasks and tasks with invalid schedules are excluded.</p>`;
+        report.appendChild(page);
+        const pageMilestones=range ? milestones.filter(m=>date(m.date)>=range.first && (index===ranges.length-1 ? date(m.date)<=range.last : date(m.date)<range.last)) : milestones;
+        chart(valid,pageMilestones,page.querySelector('.print-chart'),page.querySelector('.print-weeks'),1000,range);
+      });
+    }
+  }
+  function render() {
+    const selected=tasksForSelection(), production=selected.filter(isProduction), valid=production.filter(schedule), invalid=production.length-valid.length;
+    const refreshed=date(String(data.refreshedAt || '').slice(0,10));
+    const refreshWeek=refreshed ? `${addDays(refreshed,3-((refreshed.getDay()+6)%7)).getFullYear()}-W${String(isoWeek(refreshed)).padStart(2,'0')}` : 'unavailable';
+    $('refresh-date').textContent=refreshed ? `Refreshed: ${fmt(refreshed)} · ${refreshWeek}` : 'Refresh date and week unavailable';
+    $('warning').hidden=!invalid;
+    $('warning').textContent=`${invalid} production task${invalid===1?' has':'s have'} missing, invalid or broken planned dates. Excluded from both chart lines and progress percentages; see task details. Fix these dates in the workbook and refresh.`;
+    const w=renderBusiness(), portfolio=weighted(today,w);
+    $('stats').innerHTML=businessView ? valueBox('Business portfolio',portfolio.act,portfolio.plan) : progressBox($('category').value==='__all__' ? $('solution').value : `${$('solution').value} · ${$('category').value}`,production);
+    $('chart-subtitle').textContent=`${$('solution').value} · ${$('category').value==='__all__'?'All categories':$('category').value} · Week ending Friday`;
+    const milestones = milestonesForSelection();
+    $('milestones').innerHTML = milestones.map(m=>`<div class="milestone-card"><strong>${escape(m.id)} · ${escape(fmt(date(m.date)))}</strong>${escape(m.scope)}</div>`).join('') || '<p class="muted">No milestones for this category.</p>';
+    chart(valid,milestones);
+    if (businessView) {
+      $('chart-subtitle').textContent='Business-weighted portfolio · All projects · Scope filters apply only to detailed tasks';
+      const allMilestones=milestoneTargets.filter(m=>projects.some(p=>p.id===m.solution)).map(m=>({...m,scope:`${m.solution} · ${m.scope}`}));
+      $('milestones').innerHTML=allMilestones.map(m=>`<div class="milestone-card"><strong>${escape(m.id)} · ${escape(fmt(date(m.date)))}</strong>${escape(m.scope)}</div>`).join('');
+      if (w.ok) {
+        const allTasks=w.entries.filter(e=>e.share>0).flatMap(e=>metrics(e.project).valid);
+        chart(allTasks,allMilestones,$('chart'),$('weeks'),null,null,point=>weighted(point,w));
+      } else {
+        $('chart').innerHTML='<div class="empty">Business chart unavailable. '+escape(w.message)+'</div>';
+        $('weeks').innerHTML='';
+      }
+    }
+    renderTaskTable(selected);
+  }
+  function renderTaskTable(selected=tasksForSelection()) {
+    const query=$('search').value.toLowerCase().trim();
+    const visible=selected.filter(t=>taskFilters.every(filter=>$(filter.id).value==='__all__' || filterKey(filter.value(t))===$(filter.id).value) && ($('completion-week').value==='__all__' || completionWeek(t).key===$('completion-week').value) && (!query || Object.values(t.fields).some(v=>String(v ?? '').toLowerCase().includes(query))));
+    $('task-count').textContent=`${visible.length} displayed · ${selected.length} in selection · grouped by planned completion week (ISO Monday–Sunday)`;
+    const groups=new Map();
+    for(const task of visible) {
+      const week=completionWeek(task);
+      if(!groups.has(week.key)) groups.set(week.key,{week,tasks:[]});
+      groups.get(week.key).tasks.push(task);
+    }
+    const sorted=[...groups.values()].sort((a,b)=>a.week.start && b.week.start ? a.week.start-b.week.start : a.week.start ? -1 : b.week.start ? 1 : 0);
+    const taskRow=t=>{
+      const f=t.fields, validSchedule=schedule(t), details=Object.entries(f).filter(([k,v])=>v!==null && v!=='' && k!=='DETAILS').map(([k,v])=>`<dt>${escape(k)}</dt><dd>${escape(v)}</dd>`).join('');
+      const issue=isProduction(t) && !validSchedule ? '<div class="invalid">Missing or invalid schedule</div>' : '';
+      const showDate = value => date(value) ? fmt(date(value)) : (typeof value === 'string' && value.startsWith('#') ? value : '—');
+      return `<tr class="${isSubtask(t)?'subtask':''}"><td>${isSubtask(t)?'Subtask · ':''}${escape(f.DETAILS)}${issue}<details><summary>More details · row ${t.row}</summary><dl class="details-grid">${details}</dl></details></td><td><span class="pill">${escape(category(t))}</span></td><td>${escape(status(t))}</td><td>${f.PROGRESS===null || f.PROGRESS==='' ? '—' : pct(Number(f.PROGRESS))}</td><td>${escape(showDate(f['PLAN START']))}</td><td>${escape(showDate(f['PLAN END']))}</td><td>${escape(showDate(f['ACTUAL END']))}</td><td>${escape(f.ASSIGNEE || '—')}</td></tr>`;
+    };
+    $('tasks').innerHTML=sorted.map(({week,tasks})=>`<tr class="week-group" data-week="${escape(week.key)}"><td colspan="8">Planned completion · ${escape(week.label)} · ${tasks.length} task${tasks.length===1?'':'s'}</td></tr>`+tasks.map(taskRow).join('')).join('') || '<tr><td class="empty" colspan="8">No tasks match the selected filters. Clear task filters to see all tasks in this selection.</td></tr>';
+  }
+  $('solution').addEventListener('change',()=>{setCategories();syncTaskFilters();render();},{signal});
+  $('category').addEventListener('change',()=>{syncTaskFilters();render();},{signal});
+  for (const filter of taskFilters) $(filter.id).addEventListener('change',()=>renderTaskTable(),{signal});
+  $('completion-week').addEventListener('change',()=>renderTaskTable(),{signal});
+  $('search').addEventListener('input',()=>renderTaskTable(),{signal});
+  $('clear-task-filters').addEventListener('click',()=>{
+    for (const filter of taskFilters) $(filter.id).value='__all__';
+    $('completion-week').value='__all__';
+    $('search').value='';
+    renderTaskTable();
+  },{signal});
+  $('export-pdf').addEventListener('click',()=>{
+    setPrintTitle();
+    try { window.print(); }
+    catch (error) { restorePrintTitle(); throw error; }
+  },{signal});
+  $('business-view').addEventListener('click',()=>{businessView=!businessView;render();},{signal});
+  $('header-summary').addEventListener('input',event=>{
+    if (!event.target.matches('.return-input')) return;
+    returns[event.target.dataset.project]=event.target.value;
+    try { localStorage.setItem(storageKey,JSON.stringify(returns)); storageError=''; }
+    catch (error) { storageError=`Cannot save dollar returns locally: ${error.message}. Values work for this session only.`; }
+    render();
+  },{signal});
+  window.addEventListener('beforeprint',()=>{setPrintTitle();buildPrintReport();},{signal});
+  window.addEventListener('afterprint',restorePrintTitle,{signal});
+  let resizeFrame;
+  window.addEventListener('resize',()=>{cancelAnimationFrame(resizeFrame);resizeFrame=requestAnimationFrame(render);},{signal});
+  renderHeader(); setCategories(); syncTaskFilters(); render();
+  }
+})();
+</script>
+</body>
+</html>
