@@ -13,11 +13,12 @@
 <header><h1>Resource Engagement</h1><a href="progress-portal.html">Back to progress portal</a></header>
 <main>
   <p id="snapshot" class="muted"></p>
-  <p>Planned assignee load across all SOL task sheets. Overlapping tasks add together; completed tasks remain in their original planned weeks.</p>
+  <p>Capacity-balanced planned load across all task sheets. Existing assignees are retained; excess and unassigned effort is shown as TBD. Completed tasks remain in their original planned weeks.</p>
   <form id="filters" class="card filters">
     <label>Project<select id="solution"></select></label>
     <label>Category<select id="category"></select></label>
-    <label>Assignee<select id="assignee"></select></label>
+    <label>Original assignee<select id="assignee"></select></label>
+    <label>Allocated resource<select id="resource"></select></label>
     <label>Status<select id="status"></select></label>
     <label>From week<input id="from" type="date" required></label>
     <label>Through week<input id="to" type="date" required></label>
@@ -28,14 +29,19 @@
   <p id="summary" role="status" aria-live="polite">Loading published resource snapshot...</p>
   <section class="card">
     <h2>Weekly load / utilization</h2>
-    <p class="muted">Cells show effort days and percentage of the chosen nominal capacity. Amber is over 100%; red is over 150%. Unassigned is an allocation gap, not a person.</p>
+    <p class="muted">Named resources are capped at 100% of nominal capacity. TBD shows the gap as days and percentage of one person's weekly capacity.</p>
     <div class="table-scroll" tabindex="0" aria-label="Scrollable weekly resource load"><table id="load"></table></div>
+  </section>
+  <section class="card">
+    <h2>Weekly capacity and resource needs</h2>
+    <p class="muted">Blue: named effort; purple: TBD effort; marker: total nominal capacity of the named resources shown. TBD percentage is a person-equivalent, not a named assignment.</p>
+    <div id="chart" aria-label="Weekly named effort, nominal capacity and TBD need"></div>
   </section>
   <section class="card">
     <h2>Tasks in the selected weeks</h2>
     <p id="quality" class="muted"></p>
     <div class="table-scroll" tabindex="0" aria-label="Scrollable resource tasks"><table>
-      <thead><tr><th>Project</th><th>Task</th><th>Category</th><th>Assignee</th><th>Status</th><th>Complexity</th><th>Effort days</th><th>Plan start</th><th>Plan end</th><th>Data notes</th></tr></thead>
+      <thead><tr><th>Project</th><th>Task</th><th>Category</th><th>Original assignee</th><th>Status</th><th>Complexity</th><th>Total effort days</th><th>Plan start</th><th>Plan end</th><th>Allocation in selected weeks</th><th>Data notes</th></tr></thead>
       <tbody id="tasks"></tbody>
     </table></div>
   </section>
@@ -44,7 +50,8 @@
     <p>Workbook formula: <code>WORKDAY(PLAN START, IF(TYPE="Prototype", IF(COMPLEXITY="L",1,IF(COMPLEXITY="M",3,4)), IF(COMPLEXITY="L",2,IF(COMPLEXITY="M",5,10)))-1)</code>.</p>
     <p>Effort uses that formula's working-day argument: Prototype L / M / otherwise = 1 / 3 / 4; Production L / M / otherwise = 2 / 5 / 10. Missing or other complexity uses the workbook's otherwise branch and is flagged. Informational subtasks and unsupported types are excluded to avoid double-counting.</p>
     <p>Weekly effort = task effort x overlapping Monday-Friday days / total Monday-Friday days in its inclusive planned date range. Manually changed planned dates affect allocation, not total effort. No holiday calendar is supplied in the workbook formula. Dates are processed without timezone shifts.</p>
-    <p>Utilization = weekly effort / selected nominal capacity x 100. Default capacity is five working days per person per week, an explicit planning assumption, not recorded availability. Leave, part-time schedules, remaining effort and actual effort history are not inferred. Filtered utilization is only the selected workload, not the person's whole portfolio.</p>
+    <p>For each person and week, their tasks share capacity proportionally: named effort = task weekly effort x min(1, capacity / that person's total weekly demand); the remainder is TBD. Unassigned tasks are entirely TBD. Allocation uses all tasks before filters, so filtering does not free capacity. Weekly effort is not moved between weeks or assigned to other people without an approved assignment or skills mapping; TBD may therefore coexist with unused capacity elsewhere.</p>
+    <p>Utilization = weekly effort / selected nominal capacity x 100. TBD person-equivalents = TBD weekly days / nominal capacity; peak whole-person need rounds the maximum weekly equivalent up. This is a workload estimate, not a hiring or skills plan. Default capacity is five working days per person per week, an explicit planning assumption, not recorded availability. Leave, part-time schedules, remaining effort and actual effort history are not inferred. Filtered utilization shows only the selected workload.</p>
     <p>This page reads the approved public snapshot only; it never reads or changes the workbook. Weekly updates appear after the reviewed snapshot is committed, pushed and deployed. Resource navigation and this view are not included in the progress portal's PDF report.</p>
   </section>
 </main>

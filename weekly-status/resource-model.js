@@ -59,30 +59,48 @@
   function matches(task, filters) {
     return ['solution', 'category', 'assignee', 'status'].every(key => !filters[key] || task[key] === filters[key]);
   }
-  function aggregate(tasks, from, to, capacity) {
+  function aggregate(tasks, from, to, capacity, filters = {}) {
     if (!from || !to || to < from) throw new Error('Select a valid week range.');
     if (!(capacity > 0 && capacity <= 5)) throw new Error('Weekly capacity must be greater than zero and at most five working days.');
     if ((to - from) / DAY > 7 * 104) throw new Error('Select no more than 105 weeks at a time.');
     const weeks = [];
     for (let week = monday(from); week <= monday(to); week = new Date(+week + 7 * DAY)) weeks.push(iso(week));
-    const rows = new Map();
+    const demands = new Map();
     for (const task of tasks) {
       if (!task.included) continue;
       for (const week of weeks) {
         const start = date(week), end = new Date(+start + 4 * DAY);
         const overlap = weekdays(new Date(Math.max(+task.start, +start)), new Date(Math.min(+task.end, +end)));
         if (!overlap) continue;
-        if (!rows.has(task.assignee)) rows.set(task.assignee, { assignee: task.assignee, cells: {}, total: 0 });
-        const row = rows.get(task.assignee);
-        if (!row.cells[week]) row.cells[week] = { effort: 0, count: 0, solutions: new Set() };
-        const cell = row.cells[week], load = task.effort * overlap / task.days;
-        cell.effort += load;
-        cell.count++;
-        cell.solutions.add(task.solution);
-        row.total += load;
+        const owner = /^(unassigned|tbd)$/i.test(task.assignee) ? 'TBD' : task.assignee;
+        const key = `${week}\u0000${owner}`;
+        if (!demands.has(key)) demands.set(key, { week, owner, items: [], total: 0 });
+        const group = demands.get(key), load = task.effort * overlap / task.days;
+        group.items.push({ task, load });
+        group.total += load;
       }
     }
-    return { weeks, rows: [...rows.values()].sort((a, b) => a.assignee.localeCompare(b.assignee)), capacity };
+    const rows = new Map(), allocations = new Map();
+    for (const group of demands.values()) {
+      const ratio = group.owner === 'TBD' ? 0 : Math.min(1, capacity / group.total);
+      for (const { task, load } of group.items) {
+        if (!matches(task, filters)) continue;
+        for (const [assignee, amount] of [[group.owner, load * ratio], ['TBD', load * (1 - ratio)]]) {
+          if (!amount || (filters.resource && filters.resource !== assignee)) continue;
+          if (!rows.has(assignee)) rows.set(assignee, { assignee, cells: {}, total: 0 });
+          const row = rows.get(assignee);
+          if (!row.cells[group.week]) row.cells[group.week] = { effort: 0, count: 0, solutions: new Set() };
+          const cell = row.cells[group.week];
+          cell.effort += amount;
+          cell.count++;
+          cell.solutions.add(task.solution);
+          row.total += amount;
+          if (!allocations.has(task)) allocations.set(task, { named: 0, tbd: 0 });
+          allocations.get(task)[assignee === 'TBD' ? 'tbd' : 'named'] += amount;
+        }
+      }
+    }
+    return { weeks, rows: [...rows.values()].sort((a, b) => a.assignee === 'TBD' ? 1 : b.assignee === 'TBD' ? -1 : a.assignee.localeCompare(b.assignee)), capacity, allocations };
   }
   const api = { DAY, date, iso, monday, weekdays, effort, prepare, matches, aggregate };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

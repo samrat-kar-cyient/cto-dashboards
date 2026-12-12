@@ -36,12 +36,10 @@ dates, and metadata, before committing an updated snapshot.
 
 ## Resource engagement
 
-The progress portal's **Resource Engagement** button opens
-`weekly-status/resource-engagement.html`; it does not change progress calculations
-or the all-project PDF report. The separate page discovers projects from the
-snapshot and provides project, category, assignee, status and week-range filters.
-It sums overlapping planned tasks without capping utilization, flags unassigned
-work and excludes informational subtasks and invalid schedules.
+The separate `weekly-status/resource-engagement.html` page does not change progress
+calculations or the all-project PDF report. It discovers projects from the snapshot
+and provides project, category, original assignee, allocated resource, status and
+week-range filters. Informational subtasks and invalid schedules are excluded.
 
 The master sheet's planned-end formula is:
 
@@ -60,6 +58,14 @@ Duration does not replace complexity effort. Completed tasks retain planned load
 not remaining or actual effort. No holiday calendar is supplied by the formula.
 The configurable default five-day weekly capacity is a nominal assumption, not
 workbook availability; filtered percentages represent only the selected workload.
+For each named assignee and week, task demand shares capacity proportionally:
+named effort = weekly task effort x min(1, weekly capacity / total weekly demand
+for that assignee). The remainder, and all unassigned effort, is TBD. Allocation is
+calculated across all tasks before filters. Dates and statuses are unchanged. Work
+is not shifted between weeks or assigned to other people without an approved skills
+or assignment mapping, so TBD can coexist with unused capacity elsewhere. Weekly TBD
+days divided by capacity gives person-equivalents; the peak rounded up estimates whole
+people needed in that week, without accounting for skills or availability.
 
 After reviewing the approved `portal-data.js`, run
 `node scripts/refresh-resource-snapshot.cjs` for local previews and

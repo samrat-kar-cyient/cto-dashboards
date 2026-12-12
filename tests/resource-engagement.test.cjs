@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 const M = require('../weekly-status/resource-model.js');
 const snapshot = require('../scripts/refresh-resource-snapshot.cjs');
 const task = (fields = {}, solution = 'SOL2') => ({
@@ -22,13 +23,16 @@ test('inclusive working-day overlap conserves complexity effort, not duration', 
   assert.equal(M.weekdays(M.date('2026-12-11'), M.date('2026-12-14')), 2);
   assert.equal(M.date('2026-02-30'), null);
 });
-test('overlapping SOLs sum without capped utilization, future sheets are discovered', () => {
+test('overlapping projects share capacity proportionally and overflow to TBD', () => {
   const model = M.prepare({ tasks: [task({ COMPLEXITY: 'H', 'PLAN END': '2026-12-11' }), task({ 'PLAN END': '2026-12-11' }, 'SOL9')] });
   assert.deepEqual(model.projects.map(project => project.id), ['SOL2', 'SOL9']);
   const result = M.aggregate(model.tasks, M.date('2026-12-07'), M.date('2026-12-07'), 5);
-  assert.equal(result.rows[0].total, 15);
+  assert.equal(result.rows[0].total, 5);
   assert.equal(result.rows[0].cells['2026-12-07'].count, 2);
-  assert.equal(result.rows[0].total / result.capacity * 100, 300);
+  assert.equal(result.rows[1].assignee, 'TBD');
+  assert.ok(Math.abs(result.rows[1].total - 10) < 1e-10);
+  assert.ok(Math.abs(result.allocations.get(model.tasks[0]).named - 10 / 3) < 1e-10);
+  assert.ok(Math.abs(result.allocations.get(model.tasks[1]).named - 5 / 3) < 1e-10);
   assert.equal(model.tasks.filter(item => M.matches(item, { solution: 'SOL9', status: 'In Progress', assignee: 'A', category: 'Frame' })).length, 1);
 });
 test('invalid dates and subtasks excluded; blank complexity follows workbook; unassigned exposed', () => {
@@ -36,7 +40,41 @@ test('invalid dates and subtasks excluded; blank complexity follows workbook; un
   assert.deepEqual(tasks.map(item => item.included), [false, false, false, true]);
   assert.equal(tasks[3].effort, 10);
   assert.ok(tasks[3].issues.length);
-  assert.equal(M.aggregate(tasks, M.date('2026-12-07'), M.date('2026-12-14'), 5).rows[0].assignee, 'Unassigned');
+  assert.equal(M.aggregate(tasks, M.date('2026-12-07'), M.date('2026-12-14'), 5).rows[0].assignee, 'TBD');
+});
+test('filters preserve portfolio allocation and resource view separates named and TBD', () => {
+  const { tasks } = M.prepare({ tasks: [task({ COMPLEXITY: 'H', 'PLAN END': '2026-12-11' }), task({ 'PLAN END': '2026-12-11' }, 'SOL9'), task({ ASSIGNEE: 'B', 'PLAN END': '2026-12-11' })] });
+  const from = M.date('2026-12-07'), to = from;
+  const all = M.aggregate(tasks, from, to, 5);
+  const project = M.aggregate(tasks, from, to, 5, { solution: 'SOL9' });
+  assert.ok(Math.abs(project.allocations.get(tasks[1]).named - all.allocations.get(tasks[1]).named) < 1e-10);
+  assert.ok(Math.abs(project.allocations.get(tasks[1]).tbd - all.allocations.get(tasks[1]).tbd) < 1e-10);
+  const gap = M.aggregate(tasks, from, to, 5, { resource: 'TBD' });
+  assert.deepEqual(gap.rows.map(row => row.assignee), ['TBD']);
+  assert.equal(gap.allocations.get(tasks[0]).named, 0);
+  assert.equal(gap.allocations.has(tasks[2]), false);
+  assert.equal(M.aggregate(tasks, from, to, 5, { resource: 'B' }).rows[0].total, 5);
+});
+test('dynamic tasks conserve effort, preserve dates and cap every named week', () => {
+  const input = { tasks: [
+    task({ COMPLEXITY: 'H', 'PLAN END': '2026-12-11' }, 'NEW1'),
+    task({ COMPLEXITY: 'H', 'PLAN END': '2026-12-18' }, 'NEW2'),
+    task({ ASSIGNEE: null, COMPLEXITY: 'M' }, 'NEW3'),
+    task({ ASSIGNEE: 'B', COMPLEXITY: 'H', 'PLAN END': '2026-12-11' }, 'NEW4')
+  ] };
+  const before = JSON.stringify(input);
+  const prepared = M.prepare(input);
+  const result = M.aggregate(prepared.tasks, M.date('2026-12-07'), M.date('2026-12-14'), 5);
+  assert.equal(JSON.stringify(input), before);
+  assert.deepEqual(prepared.projects.map(project => project.id), ['NEW1', 'NEW2', 'NEW3', 'NEW4']);
+  for (const row of result.rows.filter(row => row.assignee !== 'TBD')) {
+    for (const cell of Object.values(row.cells)) assert.ok(cell.effort <= 5 + 1e-10);
+  }
+  for (const item of prepared.tasks) {
+    const allocation = result.allocations.get(item);
+    assert.ok(Math.abs(allocation.named + allocation.tbd - item.effort) < 1e-10);
+  }
+  assert.equal(result.allocations.get(prepared.tasks[2]).named, 0);
 });
 test('range validation, year boundary and weekend-only tasks', () => {
   assert.throws(() => M.aggregate([], M.date('2026-12-14'), M.date('2026-12-07'), 5));
@@ -56,4 +94,44 @@ test('public snapshot allowlists approved fields and never executes JavaScript',
   const published = snapshot(fs.readFileSync(path.join(__dirname, '..', 'weekly-status', 'portal-data.js'), 'utf8'));
   assert.ok(published.tasks.length);
   assert.ok(M.prepare(published).projects.length >= 3);
+});
+test('entire published snapshot conserves effort without changing dates or overloading named resources', () => {
+  const data = snapshot(fs.readFileSync(path.join(__dirname, '..', 'weekly-status', 'portal-data.js'), 'utf8'));
+  const before = JSON.stringify(data);
+  const tasks = M.prepare(data).tasks.filter(item => item.included);
+  const from = M.monday(new Date(Math.min(...tasks.map(item => +item.start))));
+  const to = M.monday(new Date(Math.max(...tasks.map(item => +item.end))));
+  const result = M.aggregate(tasks, from, to, 5);
+  assert.equal(JSON.stringify(data), before);
+  for (const row of result.rows.filter(row => row.assignee !== 'TBD')) {
+    for (const cell of Object.values(row.cells)) assert.ok(cell.effort <= 5 + 1e-10);
+  }
+  for (const item of tasks) {
+    const allocation = result.allocations.get(item);
+    assert.ok(Math.abs(allocation.named + allocation.tbd - item.effort) < 1e-9);
+  }
+});
+test('page renders allocations and updates on resource filter changes', () => {
+  const elements = new Map();
+  function element(id) {
+    if (!elements.has(id)) elements.set(id, {
+      value: '', innerHTML: '', textContent: '', hidden: false, listeners: {},
+      addEventListener(event, callback) { this.listeners[event] = callback; },
+      replaceChildren() { this.innerHTML = ''; }
+    });
+    return elements.get(id);
+  }
+  const data = { tasks: [task({ COMPLEXITY: 'H', 'PLAN END': '2026-12-11' })] };
+  const context = { window: { ResourceModel: M, PORTAL_DATA: data }, document: { getElementById: element }, Date };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'weekly-status', 'resource-engagement.js'), 'utf8'), context);
+  element('from').value = element('to').value = '2026-12-07';
+  element('filters').listeners.input();
+  assert.equal(element('error').hidden, true);
+  assert.match(element('load').innerHTML, /TBD/);
+  assert.match(element('tasks').innerHTML, /A: 5 days; TBD: 5 days in range/);
+  assert.match(element('chart').innerHTML, /TBD 5 days \(100% of one person\)/);
+  element('resource').value = 'TBD';
+  element('filters').listeners.change();
+  assert.match(element('summary').textContent, /5 TBD days/);
+  assert.match(element('tasks').innerHTML, /A: 0 days; TBD: 5 days in range/);
 });
