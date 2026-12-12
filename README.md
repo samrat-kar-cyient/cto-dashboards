@@ -12,8 +12,9 @@ checked-in `weekly-status/portal-data.js` snapshot from its own folder.
 
 Changes to that snapshot, the portal/index pages, JavaScript, CSS, images, or the
 deployment workflow on `main` trigger GitHub Actions. The workflow publishes the
-checked-in public assets without reading Excel, generating data, or using private
-paths or secrets. It can also be run manually from the Actions tab.
+checked-in public assets and refreshes the resource snapshot from approved JSON,
+without reading Excel or using private paths or secrets. It can also be run
+manually from the Actions tab.
 
 Save and close the local workbook, run the local `weekly-status/Refresh portal.cmd`,
 and review the generated snapshot. Commit only the approved
@@ -32,6 +33,46 @@ Only publish data explicitly approved for every site visitor. Never commit a
 workbook, credentials, private paths, or confidential workbook-derived fields.
 Review every snapshot field, including task details, assignees, project names,
 dates, and metadata, before committing an updated snapshot.
+
+## Resource engagement
+
+The progress portal's **Resource Engagement** button opens
+`weekly-status/resource-engagement.html`; it does not change progress calculations
+or the all-project PDF report. The separate page discovers projects from the
+snapshot and provides project, category, assignee, status and week-range filters.
+It sums overlapping planned tasks without capping utilization, flags unassigned
+work and excludes informational subtasks and invalid schedules.
+
+The master sheet's planned-end formula is:
+
+```text
+WORKDAY(PLAN START, IF(TYPE="Prototype",
+  IF(COMPLEXITY="L",1,IF(COMPLEXITY="M",3,4)),
+  IF(COMPLEXITY="L",2,IF(COMPLEXITY="M",5,10)))-1)
+```
+
+Resource effort uses that exact working-day argument: Prototype L/M/otherwise
+is 1/3/4 days; Production L/M/otherwise is 2/5/10 days. The otherwise branch
+includes blank complexity and is flagged rather than silently replaced.
+Only Production and Prototype tasks contribute effort; subtasks are informational.
+Effort is spread proportionally over the inclusive Monday-Friday planned dates.
+Duration does not replace complexity effort. Completed tasks retain planned load,
+not remaining or actual effort. No holiday calendar is supplied by the formula.
+The configurable default five-day weekly capacity is a nominal assumption, not
+workbook availability; filtered percentages represent only the selected workload.
+
+After reviewing the approved `portal-data.js`, run
+`node scripts/refresh-resource-snapshot.cjs` for local previews and
+`node --test tests/resource-engagement.test.cjs` for calculation tests.
+The refresh uses JSON parsing, not code evaluation, and copies only the already
+approved task fields needed for this page. It omits workbook metadata, notes,
+sheet names and row numbers. It does not open Excel, modify the workbook or
+publish new fields from it. New fields still require explicit public approval.
+
+The deploy Action runs the same tests and regenerates `resource-data.js` from the
+committed `portal-data.js` before staging assets. Pushing a reviewed weekly
+snapshot therefore updates both pages in the same deployment; generated local
+resource snapshots do not override the committed source in Actions.
 
 The JSON has a nonempty `tasks` array; each task needs a `solution` string and
 `fields` object. An optional `projects` array supplies objects with string `id`

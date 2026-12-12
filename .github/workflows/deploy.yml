@@ -14,6 +14,8 @@ on:
       - weekly-status/**/*.svg
       - weekly-status/**/*.ico
       - .github/workflows/deploy.yml
+      - scripts/**/*.cjs
+      - tests/**/*.cjs
   workflow_dispatch:
 
 permissions:
@@ -34,6 +36,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify resource calculations and refresh approved snapshot
+        run: |
+          node --test tests/resource-engagement.test.cjs
+          node scripts/refresh-resource-snapshot.cjs
       - name: Stage public assets
         run: |
           mkdir _site
@@ -46,6 +55,7 @@ jobs:
                 ;;
             esac
           done
+          cp weekly-status/resource-data.js _site/weekly-status/resource-data.js
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

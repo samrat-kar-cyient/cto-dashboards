@@ -1,0 +1,90 @@
+(function (root) {
+  'use strict';
+  const DAY = 86400000;
+  const text = value => String(value ?? '').trim();
+  function date(value) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(text(value))) return null;
+    const result = new Date(`${value}T00:00:00Z`);
+    return Number.isFinite(+result) && result.toISOString().slice(0, 10) === value ? result : null;
+  }
+  const iso = value => value.toISOString().slice(0, 10);
+  function monday(value) {
+    return new Date(+value - ((value.getUTCDay() + 6) % 7) * DAY);
+  }
+  function weekdays(start, end) {
+    const count = Math.floor((end - start) / DAY) + 1;
+    if (count <= 0) return 0;
+    let total = Math.floor(count / 7) * 5;
+    for (let i = 0; i < count % 7; i++) {
+      const day = (start.getUTCDay() + i) % 7;
+      if (day !== 0 && day !== 6) total++;
+    }
+    return total;
+  }
+  function effort(type, complexity) {
+    const prototype = text(type).toLowerCase() === 'prototype';
+    const level = text(complexity).toUpperCase();
+    return level === 'L' ? (prototype ? 1 : 2) : level === 'M' ? (prototype ? 3 : 5) : (prototype ? 4 : 10);
+  }
+  function prepare(data) {
+    if (!data || !Array.isArray(data.tasks) || !data.tasks.length) throw new Error('The published task snapshot is missing or empty.');
+    const projects = new Map();
+    for (const project of data.projects || []) {
+      if (text(project.id)) projects.set(text(project.id), { id: text(project.id), label: text(project.label) || text(project.id) });
+    }
+    const tasks = data.tasks.map((task, index) => {
+      if (!text(task.solution) || !task.fields || typeof task.fields !== 'object') throw new Error(`Invalid published task at position ${index + 1}.`);
+      const fields = task.fields;
+      const solution = text(task.solution);
+      if (!projects.has(solution)) projects.set(solution, { id: solution, label: solution });
+      const type = text(fields.TYPE);
+      const start = date(fields['PLAN START']), end = date(fields['PLAN END']);
+      const days = start && end ? weekdays(start, end) : 0;
+      const eligible = ['production', 'prototype'].includes(type.toLowerCase());
+      const issues = [];
+      if (!eligible) issues.push('Informational / unsupported task type');
+      if (!start || !end || end < start || !days) issues.push('Missing or invalid planned working dates');
+      const complexity = text(fields.COMPLEXITY).toUpperCase();
+      if (!['L', 'M', 'H'].includes(complexity)) issues.push('Workbook otherwise-complexity branch used');
+      return {
+        solution, category: text(task.category) || text(fields.CATEGORY || fields.SCOPE || fields.TYPE2) || 'Uncategorized',
+        assignee: text(fields.ASSIGNEE) || 'Unassigned', status: text(fields['DEV STATUS']) || 'Unknown',
+        detail: text(fields.DETAILS), type, complexity, start, end, days, issues,
+        included: eligible && !!start && !!end && end >= start && days > 0,
+        effort: effort(type, complexity)
+      };
+    });
+    return { projects: [...projects.values()], tasks };
+  }
+  function matches(task, filters) {
+    return ['solution', 'category', 'assignee', 'status'].every(key => !filters[key] || task[key] === filters[key]);
+  }
+  function aggregate(tasks, from, to, capacity) {
+    if (!from || !to || to < from) throw new Error('Select a valid week range.');
+    if (!(capacity > 0 && capacity <= 5)) throw new Error('Weekly capacity must be greater than zero and at most five working days.');
+    if ((to - from) / DAY > 7 * 104) throw new Error('Select no more than 105 weeks at a time.');
+    const weeks = [];
+    for (let week = monday(from); week <= monday(to); week = new Date(+week + 7 * DAY)) weeks.push(iso(week));
+    const rows = new Map();
+    for (const task of tasks) {
+      if (!task.included) continue;
+      for (const week of weeks) {
+        const start = date(week), end = new Date(+start + 4 * DAY);
+        const overlap = weekdays(new Date(Math.max(+task.start, +start)), new Date(Math.min(+task.end, +end)));
+        if (!overlap) continue;
+        if (!rows.has(task.assignee)) rows.set(task.assignee, { assignee: task.assignee, cells: {}, total: 0 });
+        const row = rows.get(task.assignee);
+        if (!row.cells[week]) row.cells[week] = { effort: 0, count: 0, solutions: new Set() };
+        const cell = row.cells[week], load = task.effort * overlap / task.days;
+        cell.effort += load;
+        cell.count++;
+        cell.solutions.add(task.solution);
+        row.total += load;
+      }
+    }
+    return { weeks, rows: [...rows.values()].sort((a, b) => a.assignee.localeCompare(b.assignee)), capacity };
+  }
+  const api = { DAY, date, iso, monday, weekdays, effort, prepare, matches, aggregate };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.ResourceModel = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
