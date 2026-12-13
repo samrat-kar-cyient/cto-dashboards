@@ -4,17 +4,15 @@ on:
   push:
     branches: [main]
     paths:
-      - index.html
-      - portal-data.json
-      - weekly-status/**/*.html
-      - weekly-status/**/*.css
-      - weekly-status/**/*.js
-      - weekly-status/**/*.png
-      - weekly-status/**/*.jpg
-      - weekly-status/**/*.svg
-      - weekly-status/**/*.ico
+      - weekly-poc-status/src/**/*.html
+      - weekly-poc-status/src/**/*.css
+      - weekly-poc-status/src/**/*.js
+      - weekly-poc-status/src/**/*.cjs
+      - weekly-poc-status/src/**/*.png
+      - weekly-poc-status/src/**/*.jpg
+      - weekly-poc-status/src/**/*.svg
+      - weekly-poc-status/src/**/*.ico
       - .github/workflows/deploy.yml
-      - scripts/**/*.cjs
       - tests/**/*.cjs
   workflow_dispatch:
 
@@ -42,20 +40,24 @@ jobs:
       - name: Verify resource calculations and refresh approved snapshot
         run: |
           node --test tests/resource-engagement.test.cjs
-          node scripts/refresh-resource-snapshot.cjs
+          node weekly-poc-status/src/refresh-resource-snapshot.cjs
       - name: Stage public assets
         run: |
           mkdir _site
-          cp index.html portal-data.json _site/
-          git ls-files -z -- weekly-status | while IFS= read -r -d '' asset; do
+          source=weekly-poc-status/src
+          git ls-files -z -- "$source" | while IFS= read -r -d '' asset; do
             case "$asset" in
               *.html|*.css|*.js|*.png|*.jpg|*.svg|*.ico)
-                mkdir -p "_site/$(dirname "$asset")"
-                cp "$asset" "_site/$asset"
+                relative="${asset#"$source"/}"
+                mkdir -p "_site/$(dirname "$relative")"
+                cp "$asset" "_site/$relative"
                 ;;
             esac
           done
-          cp weekly-status/resource-data.js _site/weekly-status/resource-data.js
+          cp "$source/resource-data.js" _site/resource-data.js
+          test -s _site/index.html
+          test -s _site/portal-data.js
+          test -s _site/resource-data.js
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

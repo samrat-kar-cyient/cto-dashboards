@@ -6,9 +6,10 @@ reports include the published data.
 
 ## Updating the site
 
-`index.html` redirects to `weekly-status/progress-portal.html` using a relative
-URL, preserving the GitHub Pages repository base path. The portal loads the
-checked-in `weekly-status/portal-data.js` snapshot from its own folder.
+The site source is `weekly-poc-status/src`. GitHub Pages publishes the contents
+of that folder at the site root. Its `index.html` redirects to
+`./progress-portal.html`, preserving the GitHub Pages repository base path.
+The portal loads `portal-data.js` from the same folder.
 
 Changes to that snapshot, the portal/index pages, JavaScript, CSS, images, or the
 deployment workflow on `main` trigger GitHub Actions. The workflow publishes the
@@ -16,17 +17,28 @@ checked-in public assets and refreshes the resource snapshot from approved JSON,
 without reading Excel or using private paths or secrets. It can also be run
 manually from the Actions tab.
 
-Save and close the local workbook, run the local `weekly-status/Refresh portal.cmd`,
-and review the generated snapshot. Commit only the approved
-`weekly-status/portal-data.js` (plus any intended portal changes), then push
+On Windows with Microsoft Excel and Node.js installed, save and close
+`weekly-poc-status/master-project-plan.xlsx`, then run
+`weekly-poc-status/src/Refresh portal.cmd` from any working directory.
+The refresh opens the workbook read-only, recalculates it, and generates
+`portal-data.js` and `resource-data.js` in `weekly-poc-status/src`. Both snapshots
+are generated and validated before replacing the existing files. The HTML
+pages load these snapshots; they do not need to be rewritten after each refresh.
+Open `weekly-poc-status/src/index.html` for a local preview.
+Review both generated snapshots. Commit only the approved
+`weekly-poc-status/src/portal-data.js` and `weekly-poc-status/src/resource-data.js`
+(plus any intended portal changes), then push
 `main`. Confirm the **Deploy dashboard**
 run succeeds before checking the public page. Local changes alone do not update
-the site. Workbook inputs and refresh tools must stay local and are ignored by
-Git. Never use `git add -f` to override those exclusions.
+the site. Workbook inputs must stay local and are ignored by Git.
+Never use `git add -f` to override those exclusions. Refresh tools are versioned
+but run locally only; GitHub Actions never opens the workbook.
 
-The deployment uses an explicit public-asset allowlist: the root index and JSON,
-plus tracked HTML, CSS, JavaScript, PNG, JPG, SVG, and ICO files under
-`weekly-status`. When introducing a new asset type, add it to the staging step
+The deployment uses an explicit public-asset allowlist: tracked HTML, CSS,
+JavaScript, PNG, JPG, SVG, and ICO files under `weekly-poc-status/src`, with the
+resource snapshot regenerated from the approved portal snapshot. Workbooks,
+refresh scripts (`.cmd`, `.ps1`, `.cjs`) and tests are not deployed.
+When introducing a new asset type, add it to the staging step
 and push paths. It deploys the repository snapshot, not local uncommitted files.
 
 Only publish data explicitly approved for every site visitor. Never commit a
@@ -36,7 +48,7 @@ dates, and metadata, before committing an updated snapshot.
 
 ## Resource engagement
 
-The separate `weekly-status/resource-engagement.html` page does not change progress
+The separate `resource-engagement.html` page (also published at the site root) does not change progress
 calculations or the all-project PDF report. It discovers projects from the snapshot
 and provides project, category, original assignee, allocated resource, status and
 week-range filters. Informational subtasks and invalid schedules are excluded.
@@ -74,7 +86,7 @@ days divided by capacity gives person-equivalents; the peak rounded up estimates
 people needed in that week, without accounting for skills or availability.
 
 After reviewing the approved `portal-data.js`, run
-`node scripts/refresh-resource-snapshot.cjs` for local previews and
+`node weekly-poc-status/src/refresh-resource-snapshot.cjs` from the repository root for local previews and
 `node --test tests/resource-engagement.test.cjs` for calculation tests.
 The refresh uses JSON parsing, not code evaluation, and copies only the already
 approved task fields needed for this page. It omits workbook metadata, notes,
@@ -86,7 +98,7 @@ committed `portal-data.js` before staging assets. Pushing a reviewed weekly
 snapshot therefore updates both pages in the same deployment; generated local
 resource snapshots do not override the committed source in Actions.
 
-The JSON has a nonempty `tasks` array; each task needs a `solution` string and
+The JSON payload in `portal-data.js` has a nonempty `tasks` array; each task needs a `solution` string and
 `fields` object. An optional `projects` array supplies objects with string `id`
 and `label` and optional `categoryLabel`; otherwise project IDs are discovered
 from tasks. Optional `milestones` is an array of objects with `solution`, `id`,

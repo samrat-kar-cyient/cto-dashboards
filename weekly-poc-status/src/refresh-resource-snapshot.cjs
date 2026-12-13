@@ -1,7 +1,7 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
-const model = require('../weekly-status/resource-model.js');
+const model = require('./resource-model.js');
 
 const fieldNames = ['TYPE', 'DETAILS', 'ASSIGNEE', 'DEV STATUS', 'COMPLEXITY', 'ESTIMATED HOURS', 'REMAINING HOURS', 'PLAN START', 'PLAN END', 'CATEGORY', 'SCOPE', 'TYPE2'];
 function snapshot(source) {
@@ -26,8 +26,8 @@ function snapshot(source) {
   };
 }
 if (require.main === module) {
-  const input = process.argv[2] || path.join(__dirname, '..', 'weekly-status', 'portal-data.js');
-  const output = process.argv[3] || path.join(__dirname, '..', 'weekly-status', 'resource-data.js');
+  const input = process.argv[2] || path.join(__dirname, 'portal-data.js');
+  const output = process.argv[3] || path.join(__dirname, 'resource-data.js');
   const data = snapshot(fs.readFileSync(input, 'utf8'));
   fs.writeFileSync(output, `window.PORTAL_DATA = ${JSON.stringify(data)};\n`);
   console.log(`Refreshed public resource snapshot: ${data.tasks.length} tasks.`);

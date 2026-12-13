@@ -4,8 +4,11 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const M = require('../weekly-status/resource-model.js');
-const snapshot = require('../scripts/refresh-resource-snapshot.cjs');
+const os = require('node:os');
+const { execFileSync } = require('node:child_process');
+const sourceDirectory = path.join(__dirname, '..', 'weekly-poc-status', 'src');
+const M = require(path.join(sourceDirectory, 'resource-model.js'));
+const snapshot = require(path.join(sourceDirectory, 'refresh-resource-snapshot.cjs'));
 const task = (fields = {}, solution = 'SOL2') => ({
   solution, category: 'Frame',
   fields: { TYPE: 'Production', DETAILS: 'Test task', ASSIGNEE: 'A', COMPLEXITY: 'M', 'DEV STATUS': 'In Progress', 'PLAN START': '2026-12-07', 'PLAN END': '2026-12-18', ...fields }
@@ -92,7 +95,7 @@ test('explicit hours use SOL2 remaining work and six-day weeks without complexit
   assert.throws(() => M.prepare({ tasks: [task({ 'ESTIMATED HOURS': 30, 'REMAINING HOURS': null })] }), /Invalid explicit hours/);
 });
 test('progress portal recognizes Saturday-only explicit-hours SOL2 plans', () => {
-  const html = fs.readFileSync(path.join(__dirname, '..', 'weekly-status', 'progress-portal.html'), 'utf8');
+  const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
   const start = html.indexOf('  const date = value =>');
   const end = html.indexOf('  const today = day(new Date());', start);
   assert.ok(start >= 0 && end > start);
@@ -118,12 +121,12 @@ test('public snapshot allowlists approved fields and never executes JavaScript',
   assert.equal(result.tasks[0].sheet, undefined);
   assert.throws(() => snapshot('window.PORTAL_DATA = {}; process.exit();'));
   assert.throws(() => snapshot('window.PORTAL_DATA = {"tasks":[]};'));
-  const published = snapshot(fs.readFileSync(path.join(__dirname, '..', 'weekly-status', 'portal-data.js'), 'utf8'));
+  const published = snapshot(fs.readFileSync(path.join(sourceDirectory, 'portal-data.js'), 'utf8'));
   assert.ok(published.tasks.length);
   assert.ok(M.prepare(published).projects.length >= 3);
 });
 test('entire published snapshot conserves effort without changing dates or overloading named resources', () => {
-  const data = snapshot(fs.readFileSync(path.join(__dirname, '..', 'weekly-status', 'portal-data.js'), 'utf8'));
+  const data = snapshot(fs.readFileSync(path.join(sourceDirectory, 'portal-data.js'), 'utf8'));
   const before = JSON.stringify(data);
   const tasks = M.prepare(data).tasks.filter(item => item.included);
   const from = M.monday(new Date(Math.min(...tasks.map(item => +item.start))));
@@ -150,7 +153,7 @@ test('page renders allocations and updates on resource filter changes', () => {
   }
   const data = { tasks: [task({ COMPLEXITY: 'H', 'PLAN END': '2026-12-11' })] };
   const context = { window: { ResourceModel: M, PORTAL_DATA: data }, document: { getElementById: element }, Date };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'weekly-status', 'resource-engagement.js'), 'utf8'), context);
+  vm.runInNewContext(fs.readFileSync(path.join(sourceDirectory, 'resource-engagement.js'), 'utf8'), context);
   element('from').value = element('to').value = '2026-12-07';
   element('filters').listeners.input();
   assert.equal(element('error').hidden, true);
@@ -161,4 +164,32 @@ test('page renders allocations and updates on resource filter changes', () => {
   element('filters').listeners.change();
   assert.match(element('summary').textContent, /5 TBD days/);
   assert.match(element('tasks').innerHTML, /A: 0 days; TBD: 5 days in range/);
+});
+test('relocated refresh CLI resolves defaults beside the script, not the working directory', t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'portal-refresh-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const scripts = path.join(directory, 'src');
+  fs.mkdirSync(scripts);
+  for (const file of ['refresh-resource-snapshot.cjs', 'resource-model.js']) {
+    fs.copyFileSync(path.join(sourceDirectory, file), path.join(scripts, file));
+  }
+  const input = `window.PORTAL_DATA = ${JSON.stringify({ tasks: [task()] })};`;
+  fs.writeFileSync(path.join(scripts, 'portal-data.js'), input);
+  execFileSync(process.execPath, [path.join(scripts, 'refresh-resource-snapshot.cjs')], { cwd: directory });
+  const output = fs.readFileSync(path.join(scripts, 'resource-data.js'), 'utf8');
+  assert.deepEqual(JSON.parse(output.match(/^window\.PORTAL_DATA = ([\s\S]*);\n$/)[1]), snapshot(input));
+  fs.writeFileSync(path.join(scripts, 'portal-data.js'), 'window.PORTAL_DATA = {"tasks":[]};');
+  assert.throws(() => execFileSync(process.execPath, [path.join(scripts, 'refresh-resource-snapshot.cjs')], { cwd: directory, stdio: 'pipe' }));
+  assert.equal(fs.readFileSync(path.join(scripts, 'resource-data.js'), 'utf8'), output);
+});
+test('site entry redirect and page assets resolve within the relocated public folder', () => {
+  for (const file of fs.readdirSync(sourceDirectory).filter(file => file.endsWith('.html'))) {
+    const html = fs.readFileSync(path.join(sourceDirectory, file), 'utf8');
+    const references = [...html.matchAll(/(?:src|href)=["']([^"']+)["']|url=([^"'>\s]+)/gi)];
+    for (const match of references) {
+      const target = match[1] || match[2];
+      if (/^(?:#|[a-z]+:|\/\/)/i.test(target)) continue;
+      assert.ok(fs.statSync(path.join(sourceDirectory, target)).isFile(), `${file}: missing ${target}`);
+    }
+  }
 });
