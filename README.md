@@ -25,12 +25,14 @@ On Windows with Microsoft Excel and Node.js installed, save and close
 `weekly-poc-status/master-project-plan.xlsx`, then run
 `weekly-poc-status/src/Refresh portal.cmd` from any working directory.
 The refresh opens the workbook read-only, recalculates it, and generates
-`portal-data.js` and `resource-data.js` in `weekly-poc-status/src`. Both snapshots
-are generated and validated before replacing the existing files. The HTML
+`portal-data.js` and `resource-data.js` in `weekly-poc-status/src`. It also
+generates checkpoint snapshots and an index under `weekly-poc-status/src/retro`.
+The snapshots are generated and validated before replacing existing files. The HTML
 pages load these snapshots; they do not need to be rewritten after each refresh.
 Open `weekly-poc-status/src/index.html` for a local preview.
-Review both generated snapshots. Commit only the approved
-`weekly-poc-status/src/portal-data.js` and `weekly-poc-status/src/resource-data.js`
+Review all generated snapshots. Commit only the approved
+`weekly-poc-status/src/portal-data.js`, `weekly-poc-status/src/resource-data.js`
+and `weekly-poc-status/src/retro/*.js`
 (plus any intended portal changes), then push
 `main`. Confirm the **Deploy dashboard**
 run succeeds before checking the public page. Local changes alone do not update
@@ -49,6 +51,31 @@ Only publish data explicitly approved for every site visitor. Never commit a
 workbook, credentials, private paths, or confidential workbook-derived fields.
 Review every snapshot field, including task details, assignees, project names,
 dates, and metadata, before committing an updated snapshot.
+
+## Past reporting weeks
+
+Save a copy of the workbook in `weekly-poc-status/checkpoints` named
+`master-project-plan-YYYY-MM-DD.xlsx`, using the actual checkpoint date (for
+example, `master-project-plan-2026-12-11.xlsx` for 2026-W50). Save and close
+each workbook before refreshing. Names without a valid explicit date fail the
+refresh rather than guessing a year. The reporting-week selector loads a
+checkpoint only when selected; Latest data returns to the current workbook.
+
+Checkpoint workbooks are opened read-only in manual calculation mode. Their
+saved formula values are used rather than recalculating volatile formulas such
+as `TODAY()`. Save each checkpoint with up-to-date calculated values at the
+time it represents; the filename cannot reconstruct an earlier workbook state.
+The checkpoint date controls the portal's reporting week, progress calculations,
+charts, default task week and PDF report. Actual history remains an estimate
+from the values in that snapshot, not independently recorded history.
+Resource engagement continues to show the latest snapshot only.
+
+Existing generated checkpoint snapshots remain available if their source
+workbooks are later removed. To permanently remove a checkpoint, remove its
+generated date-named JavaScript file too and rerun the refresh. Historical data
+is public once committed and deployed: review every checkpoint snapshot, not
+just the latest one. GitHub Actions deploys the reviewed JavaScript files;
+workbooks are never deployed.
 
 ## Resource engagement
 

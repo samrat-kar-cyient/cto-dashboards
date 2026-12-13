@@ -11,6 +11,9 @@
   body { margin: 0; }
   header { background:#123253; color:white; padding:8px max(24px, calc((100% - 1440px)/2)); display:flex; align-items:center; gap:10px 24px; flex-wrap:wrap; }
   .refresh-date { font-size:13px; font-weight:600; }
+  .checkpoint-picker label { color:#e7f2fa; margin-bottom:3px; }
+  .checkpoint-picker select { min-width:190px; padding:6px 9px; font-size:13px; }
+  .checkpoint-state { font-size:12px; color:#e7f2fa; }
   h1 { font-size:18px; margin:0 0 8px; letter-spacing:-.02em; }
   .header-summary { display:flex; gap:8px; flex-wrap:wrap; align-items:stretch; }
   .header-project { background:#20476b; border:1px solid #6c91af; border-radius:7px; padding:5px 9px; display:flex; align-items:center; gap:8px; max-width:100%; }
@@ -140,8 +143,9 @@
 </style>
 </head>
 <body>
-<header><div class="refresh-date" id="refresh-date"></div><div class="header-summary" id="header-summary" aria-label="All projects progress, actual over planned"></div></header>
-<main>
+<header><div class="refresh-date" id="refresh-date"></div><div class="checkpoint-picker"><label for="checkpoint-select">Reporting week</label><select id="checkpoint-select"><option value="">Latest data</option></select></div><div class="checkpoint-state" id="checkpoint-state" role="status"></div><div class="header-summary" id="header-summary" aria-label="All projects progress, actual over planned"></div></header>
+<div class="alert" id="checkpoint-error" role="alert" hidden></div>
+<main id="portal-main" hidden>
   <h1>CTO Solutions project delivery weekly status</h1>
   <div class="toolbar">
     <div class="scope-filters">
@@ -184,13 +188,14 @@
 </main>
 <div class="print-report" id="print-report"></div>
 <script src="portal-data.js"></script>
+<script src="retro/index.js"></script>
 <script>
-(() => {
-  const data = window.PORTAL_DATA;
+(async () => {
+  let data = window.PORTAL_DATA;
   const $ = id => document.getElementById(id);
   if (!data || !Array.isArray(data.tasks)) {
-    $('warning').hidden = false;
-    $('warning').textContent = 'Portal data is missing. Run Refresh portal.cmd, then reload this page.';
+    $('checkpoint-error').hidden = false;
+    $('checkpoint-error').textContent = 'Portal data is missing. Run Refresh portal.cmd, then reload this page.';
     return;
   }
   const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -241,7 +246,6 @@
     if (!denominator) return 0;
     return (done ? 1 : progress(t))*Math.min(1,weekdayCount(start,asOf,workdays(t))/denominator);
   };
-  const today = day(new Date());
   const friday = d => addDays(d,(5-d.getDay()+7)%7);
   const isoWeek = d => {
     const utc = new Date(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate()));
@@ -255,6 +259,57 @@
     const year=addDays(monday,3).getFullYear(), week=String(isoWeek(d)).padStart(2,'0');
     return {key:`${year}-W${week}`, label:`${year}-W${week} · ${fmt(monday)} – ${fmt(sunday)}`, start:monday};
   };
+  const checkpointSelect = $('checkpoint-select');
+  const checkpointError = message => {
+    $('checkpoint-error').hidden = false;
+    $('checkpoint-error').textContent = message;
+    $('checkpoint-state').textContent = '';
+  };
+  const checkpoints = window.PORTAL_RETRO_INDEX;
+  if (!Array.isArray(checkpoints) || checkpoints.some(item => !item || !date(item.date)) ||
+      new Set(checkpoints.map(item => item.date)).size !== checkpoints.length) {
+    checkpointSelect.disabled = true;
+    checkpointError('Checkpoint index is missing or invalid. Contact the site maintainer or run Refresh portal.cmd and reload this page.');
+    return;
+  }
+  for (const checkpoint of checkpoints) {
+    const option = document.createElement('option');
+    option.value = checkpoint.date;
+    option.textContent = `${weekForDate(date(checkpoint.date)).key} · ${fmt(date(checkpoint.date))}`;
+    checkpointSelect.appendChild(option);
+  }
+  checkpointSelect.addEventListener('change', () => {
+    const url = new URL(window.location.href);
+    if (checkpointSelect.value) url.searchParams.set('checkpoint', checkpointSelect.value);
+    else url.searchParams.delete('checkpoint');
+    window.location.href = url.href;
+  });
+  const checkpointDate = new URLSearchParams(window.location.search).get('checkpoint') || '';
+  if (checkpointDate) {
+    if (!checkpoints.some(item => item.date === checkpointDate)) {
+      checkpointError('The selected checkpoint is unavailable. Select Latest data or another reporting week.');
+      return;
+    }
+    checkpointSelect.value = checkpointDate;
+    $('checkpoint-state').textContent = 'Loading historical checkpoint…';
+    try {
+      await new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = `retro/${checkpointDate}.js`;
+        script.onload = resolve;
+        script.onerror = () => reject(new Error('Checkpoint file could not be loaded.'));
+        document.head.appendChild(script);
+      });
+      data = window.PORTAL_RETRO_DATA;
+      if (!data || data.asOfDate !== checkpointDate || !Array.isArray(data.tasks) || !data.tasks.length) throw new Error('Checkpoint data is invalid.');
+    } catch (error) {
+      checkpointError(`${error.message} Select Latest data or refresh and deploy the checkpoint again.`);
+      return;
+    }
+    $('checkpoint-state').textContent = 'Historical checkpoint · values saved in the workbook; progress history is estimated.';
+  }
+  $('portal-main').hidden = false;
+  const today = checkpointDate ? date(checkpointDate) : day(new Date());
   const reportingWeek=weekForDate(today), reportingWeekEnding=addDays(reportingWeek.start,4);
   const [reportingYear,reportingWeekNumber]=reportingWeek.key.split('-W');
   const reportingMonth=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][reportingWeekEnding.getMonth()];
@@ -491,7 +546,7 @@
     return `<div class="overview-card overview-${state[0]}"><h3>${escape(label)}</h3><div class="overview-values"><div class="overview-value"><span>Actual est.</span><b>${contribution?points(act):pct(act)}</b></div><div class="overview-value"><span>Planned</span><b>${contribution?points(plan):pct(plan)}</b></div></div><div class="overview-verdict">${escape(state[1])}</div>${note ? `<div class="overview-excluded">${escape(note)}</div>` : ''}</div>`;
   }
   function buildPrintReport() {
-    const refreshed=date(String(data.refreshedAt || '').slice(0,10));
+    const refreshed=date(String(checkpointDate || data.refreshedAt || '').slice(0,10));
     const refreshLabel=refreshed ? `${fmt(refreshed)} · ${weekForDate(refreshed).key}` : 'Unavailable';
     const reportingHeading=`<h2 class="print-reporting">Reporting week: ${escape(reportingWeek.key)} · Week ending (Friday): ${escape(fmt(reportingWeekEnding))}</h2>`;
     const report=$('print-report');
@@ -506,7 +561,7 @@
       overview.className='print-page print-overview';
       overview.innerHTML=`<h1>CTO Solutions project delivery weekly status</h1>
          ${reportingHeading}
-        <p class="print-meta">Refreshed: ${escape(refreshLabel)} · Status as of ${escape(fmt(today))} · ISO weeks (Monday–Sunday)</p>
+        <p class="print-meta">${checkpointDate ? 'Checkpoint' : 'Refreshed'}: ${escape(refreshLabel)} · Status as of ${escape(fmt(today))} · ISO weeks (Monday–Sunday)</p>
         <h2>Schedule progress · Actual over planned${projects.length>overviewBatch ? ` · ${Math.floor(offset/overviewBatch)+1} of ${Math.ceil(projects.length/overviewBatch)}` : ''}</h2>
         <div class="print-overview-boxes schedule-overview" style="--columns:${columns}"></div>
         <h2>Business-weighted progress · All projects</h2>
@@ -542,7 +597,7 @@
         page.className='print-page';
         page.innerHTML=`<h1>CTO Solutions project delivery weekly status</h1>
          ${reportingHeading}
-        <p class="print-meta">Refreshed: ${escape(refreshLabel)} · Status as of ${escape(fmt(today))} · ISO weeks (Monday–Sunday), chart dates are Fridays</p>
+        <p class="print-meta">${checkpointDate ? 'Checkpoint' : 'Refreshed'}: ${escape(refreshLabel)} · Status as of ${escape(fmt(today))} · ISO weeks (Monday–Sunday), chart dates are Fridays</p>
         <h2>${escape(project.label)} · All categories${ranges.length>1 ? ` · Chart ${index+1} of ${ranges.length}` : ''}</h2>
         <div class="print-status"><span>Actual estimate: ${pct(mean(actual))}</span><span>Planned: ${pct(mean(planned))}</span><span>${valid.length} scheduled production tasks${excluded ? ` · ${excluded} excluded for invalid planned dates` : ''}</span></div>
         <p class="print-legend">Blue: Planned &nbsp; · &nbsp; Orange: Actual estimate &nbsp; · &nbsp; Purple: Milestone</p>
@@ -556,9 +611,9 @@
   }
   function render() {
     const selected=tasksForSelection(), production=selected.filter(isProduction), valid=production.filter(schedule), invalid=production.length-valid.length;
-    const refreshed=date(String(data.refreshedAt || '').slice(0,10));
+    const refreshed=date(String(checkpointDate || data.refreshedAt || '').slice(0,10));
     const refreshWeek=refreshed ? `${addDays(refreshed,3-((refreshed.getDay()+6)%7)).getFullYear()}-W${String(isoWeek(refreshed)).padStart(2,'0')}` : 'unavailable';
-    $('refresh-date').textContent=refreshed ? `Refreshed: ${fmt(refreshed)} · ${refreshWeek}` : 'Refresh date and week unavailable';
+    $('refresh-date').textContent=refreshed ? `${checkpointDate ? 'Checkpoint' : 'Refreshed'}: ${fmt(refreshed)} · ${refreshWeek}` : 'Refresh date and week unavailable';
     $('warning').hidden=!invalid;
     $('warning').textContent=`${invalid} production task${invalid===1?' has':'s have'} missing, invalid or broken planned dates. Excluded from both chart lines and progress percentages; see task details. Fix these dates in the workbook and refresh.`;
     const w=renderBusiness(), portfolio=weighted(today,w);

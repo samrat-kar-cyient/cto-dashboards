@@ -97,7 +97,7 @@ test('explicit hours use SOL2 remaining work and six-day weeks without complexit
 test('progress portal recognizes Saturday-only explicit-hours SOL2 plans', () => {
   const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
   const start = html.indexOf('  const date = value =>');
-  const end = html.indexOf('  const today = day(new Date());', start);
+  const end = html.indexOf('  const friday =', start);
   assert.ok(start >= 0 && end > start);
   const { schedule, planned } = new Function(`${html.slice(start, end)}; return { schedule, planned };`)();
   const saturday = task({ 'PLAN START': '2026-12-12', 'PLAN END': '2026-12-12', 'ESTIMATED HOURS': 5, 'REMAINING HOURS': 5 });
@@ -248,6 +248,73 @@ test('published elapsed days match the planned date difference on every valid ta
     checked++;
   }
   assert.ok(checked > 0);
+});
+test('checkpoint index references valid snapshot files with matching dates and tasks', () => {
+  const directory = path.join(sourceDirectory, 'retro');
+  const assignment = (file, variable) => {
+    const text = fs.readFileSync(file, 'utf8');
+    const match = text.match(new RegExp(`^\\s*window\\.${variable}\\s*=\\s*([\\s\\S]*?)\\s*;\\s*$`));
+    assert.ok(match, `Invalid ${variable} assignment`);
+    return JSON.parse(match[1]);
+  };
+  const checkpoints = assignment(path.join(directory, 'index.js'), 'PORTAL_RETRO_INDEX');
+  assert.ok(Array.isArray(checkpoints));
+  assert.equal(new Set(checkpoints.map(item => item.date)).size, checkpoints.length);
+  for (const checkpoint of checkpoints) {
+    assert.ok(M.date(checkpoint.date), `Invalid checkpoint date ${checkpoint.date}`);
+    const data = assignment(path.join(directory, `${checkpoint.date}.js`), 'PORTAL_RETRO_DATA');
+    assert.equal(data.asOfDate, checkpoint.date);
+    assert.ok(Array.isArray(data.tasks) && data.tasks.length);
+    assert.ok(M.prepare(data).projects.length);
+  }
+});
+test('checkpoint selection loads historical data on demand and reports missing files', async () => {
+  const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
+  const start = html.indexOf('(async () => {');
+  const end = html.indexOf('  const reportingWeek=', start);
+  assert.ok(start >= 0 && end > start);
+  const bootstrap = `${html.slice(start, end)} return { data, today }; })()`;
+  async function load(search, missing = false) {
+    const elements = new Map(), requested = [];
+    const element = id => {
+      if (!elements.has(id)) elements.set(id, {
+        value: '', hidden: true, textContent: '', children: [], listeners: {},
+        appendChild(child) { this.children.push(child); },
+        addEventListener(event, callback) { this.listeners[event] = callback; }
+      });
+      return elements.get(id);
+    };
+    const latest = { tasks: [task({ DETAILS: 'Latest' })] };
+    const historical = { asOfDate: '2026-12-11', tasks: [task({ DETAILS: 'Historical' })] };
+    const window = { PORTAL_DATA: latest, PORTAL_RETRO_INDEX: [{ date: '2026-12-11' }], location: { href: `https://example.test/portal.html${search}`, search } };
+    const document = {
+      getElementById: element,
+      createElement: () => ({}),
+      head: { appendChild(script) {
+        requested.push(script.src);
+        if (missing) script.onerror();
+        else { window.PORTAL_RETRO_DATA = historical; script.onload(); }
+      } }
+    };
+    const result = await vm.runInNewContext(bootstrap, { window, document, URL, URLSearchParams, Date });
+    return { result, element, requested, window };
+  }
+  const current = await load('');
+  assert.equal(current.result.data.tasks[0].fields.DETAILS, 'Latest');
+  assert.equal(current.requested.length, 0);
+  current.element('checkpoint-select').value = '2026-12-11';
+  current.element('checkpoint-select').listeners.change();
+  assert.match(current.window.location.href, /checkpoint=2026-12-11/);
+  const old = await load('?checkpoint=2026-12-11');
+  assert.equal(old.requested[0], 'retro/2026-12-11.js');
+  assert.equal(old.result.data.tasks[0].fields.DETAILS, 'Historical');
+  assert.equal(old.result.today.getFullYear(), 2026);
+  assert.equal(old.result.today.getMonth(), 11);
+  assert.equal(old.result.today.getDate(), 11);
+  const missing = await load('?checkpoint=2026-12-11', true);
+  assert.equal(missing.result, undefined);
+  assert.match(missing.element('checkpoint-error').textContent, /could not be loaded/);
+  assert.equal(missing.element('portal-main').hidden, true);
 });
 test('relocated refresh CLI resolves defaults beside the script, not the working directory', t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'portal-refresh-'));

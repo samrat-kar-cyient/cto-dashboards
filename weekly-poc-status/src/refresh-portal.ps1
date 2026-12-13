@@ -4,15 +4,18 @@ if ($PSVersionTable.PSVersion.Major -lt 6) {
 }
 $directory = $PSScriptRoot
 $source = Join-Path (Split-Path -Parent $directory) 'master-project-plan.xlsx'
+$checkpointDirectory = Join-Path (Split-Path -Parent $directory) 'checkpoints'
+$retroDirectory = Join-Path $directory 'retro'
 $destination = Join-Path $directory 'portal-data.js'
 $temporary = Join-Path $directory ('portal-data.' + [guid]::NewGuid().ToString('N') + '.tmp')
 $resourceDestination = Join-Path $directory 'resource-data.js'
 $resourceTemporary = Join-Path $directory ('resource-data.' + [guid]::NewGuid().ToString('N') + '.tmp')
+$staging = Join-Path $directory ('.retro-refresh-' + [guid]::NewGuid().ToString('N'))
 $required = @('TYPE', 'DETAILS', 'DEV STATUS', 'PROGRESS', 'PLAN START', 'PLAN END', 'PLANNED ELAPSED DAYS', 'ACTUAL START', 'ACTUAL END', 'OWN_TOOL', 'MCP', 'SKILLS', 'PROD ASSIGNEE', 'POC ASSIGNEE', 'EFFORTS')
 $dateFields = @('PLAN START', 'PLAN END', 'ACTUAL START', 'ACTUAL END', 'PROJECTED END')
 $helperSheets = @('Weekly Plans', 'Weekly Actuals', 'Task Data', 'Weekly Calc')
 $excel = $null
-$book = $null
+$guard = $null
 
 function Get-Headers($sheet, [int]$row, [int]$firstColumn, [int]$lastColumn) {
     $result = [ordered]@{}
@@ -27,20 +30,15 @@ function Get-Headers($sheet, [int]$row, [int]$firstColumn, [int]$lastColumn) {
     return $result
 }
 
-try {
+function Get-WorkbookData([string]$source, [string]$checkpointDate, [bool]$recalculate) {
+    $book = $null
+    try {
     if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "Workbook not found: $source" }
-    $node = (Get-Command node -CommandType Application -ErrorAction Stop).Source
     $before = Get-FileHash -LiteralPath $source -Algorithm SHA256
     $sourceModified = (Get-Item -LiteralPath $source).LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss')
-    $excel = New-Object -ComObject Excel.Application
-    $excel.Visible = $false
-    $excel.DisplayAlerts = $false
-    $excel.EnableEvents = $false
-    $excel.AskToUpdateLinks = $false
-    $excel.AutomationSecurity = 3
     $book = $excel.Workbooks.Open($source, 0, $true)
     if (-not $book.ReadOnly) { throw 'Workbook did not open read-only.' }
-    $excel.CalculateFullRebuild()
+    if ($recalculate) { $excel.CalculateFullRebuild() }
     $tasks = [System.Collections.Generic.List[object]]::new()
     $projects = [System.Collections.Generic.List[object]]::new()
     $projectLookup = @{}
@@ -148,25 +146,88 @@ try {
     $after = Get-FileHash -LiteralPath $source -Algorithm SHA256
     if ($before.Hash -ne $after.Hash) { throw 'Workbook changed during refresh. Save it and refresh again.' }
     $data = [ordered]@{
-        source = 'master-project-plan.xlsx'
+        source = [System.IO.Path]::GetFileName($source)
         sourceModified = $sourceModified
         refreshedAt = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
         sourceHash = $before.Hash
         projects = @($projects.ToArray())
         tasks = @($tasks.ToArray())
     }
+    if ($checkpointDate) { $data['asOfDate'] = $checkpointDate }
+    return $data
+    } finally {
+        if ($book) { $book.Close($false) }
+    }
+}
+
+function Get-CheckpointDate([string]$value) {
+    $parsed = [datetime]::MinValue
+    if (-not [datetime]::TryParseExact($value, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$parsed)) {
+        throw "Invalid checkpoint date '$value'; use a valid YYYY-MM-DD date."
+    }
+    return $parsed.ToString('yyyy-MM-dd')
+}
+
+try {
+    $node = (Get-Command node -CommandType Application -ErrorAction Stop).Source
+    New-Item -ItemType Directory -Path $staging | Out-Null
+    $archiveDates = @{}
+    if (Test-Path -LiteralPath $retroDirectory -PathType Container) {
+        foreach ($file in Get-ChildItem -LiteralPath $retroDirectory -File -Filter '*.js') {
+            if ($file.Name -notmatch '^(\d{4}-\d{2}-\d{2})\.js$') { continue }
+            $date = Get-CheckpointDate $Matches[1]
+            $text = [System.IO.File]::ReadAllText($file.FullName)
+            if ($text -notmatch '^\s*window\.PORTAL_RETRO_DATA\s*=\s*([\s\S]*?)\s*;\s*$') { throw "Invalid checkpoint snapshot: $($file.FullName)" }
+            $existing = $Matches[1] | ConvertFrom-Json
+            if ($existing.asOfDate -ne $date -or -not ($existing.tasks -is [array]) -or $existing.tasks.Count -eq 0) { throw "Checkpoint snapshot has invalid date or no tasks: $($file.FullName)" }
+            $archiveDates[$date] = $true
+        }
+    }
+    $checkpointFiles = @()
+    if (Test-Path -LiteralPath $checkpointDirectory -PathType Container) {
+        $checkpointFiles = @(Get-ChildItem -LiteralPath $checkpointDirectory -File -Filter '*.xlsx' | Where-Object { $_.Name -notlike '~$*' })
+    }
+    $excel = New-Object -ComObject Excel.Application
+    $excel.Visible = $false
+    $excel.DisplayAlerts = $false
+    $excel.EnableEvents = $false
+    $excel.AskToUpdateLinks = $false
+    $excel.AutomationSecurity = 3
+    $guard = $excel.Workbooks.Add()
+    $excel.Calculation = -4135
+    foreach ($file in $checkpointFiles) {
+        if ($file.Name -notmatch '^master-project-plan-(\d{4}-\d{2}-\d{2})\.xlsx$') {
+            throw "Invalid checkpoint filename '$($file.Name)'; use master-project-plan-YYYY-MM-DD.xlsx."
+        }
+        $date = Get-CheckpointDate $Matches[1]
+        $data = Get-WorkbookData $file.FullName $date $false
+        $json = $data | ConvertTo-Json -Depth 8 -Compress
+        [System.IO.File]::WriteAllText((Join-Path $staging "$date.js"), "window.PORTAL_RETRO_DATA = $json;`r`n", [System.Text.UTF8Encoding]::new($false))
+        $archiveDates[$date] = $true
+        Write-Host "Prepared checkpoint $date with $($data.tasks.Count) tasks from saved workbook values."
+    }
+    $data = Get-WorkbookData $source '' $true
     $json = $data | ConvertTo-Json -Depth 8 -Compress
     [System.IO.File]::WriteAllText($temporary, "window.PORTAL_DATA = $json;`r`n", [System.Text.UTF8Encoding]::new($false))
     & $node (Join-Path $directory 'refresh-resource-snapshot.cjs') $temporary $resourceTemporary
     if ($LASTEXITCODE -ne 0) { throw 'Resource snapshot generation failed. Existing snapshots have not been replaced.' }
+    $index = @($archiveDates.Keys | Sort-Object -Descending | ForEach-Object { [ordered]@{ date = $_ } })
+    $indexJson = ConvertTo-Json -InputObject @($index) -Depth 4 -Compress
+    [System.IO.File]::WriteAllText((Join-Path $staging 'index.js'), "window.PORTAL_RETRO_INDEX = $indexJson;`r`n", [System.Text.UTF8Encoding]::new($false))
+    if (-not (Test-Path -LiteralPath $retroDirectory)) { New-Item -ItemType Directory -Path $retroDirectory | Out-Null }
+    foreach ($file in Get-ChildItem -LiteralPath $staging -File -Filter '*.js' | Where-Object { $_.Name -ne 'index.js' }) {
+        Move-Item -LiteralPath $file.FullName -Destination (Join-Path $retroDirectory $file.Name) -Force
+    }
     Move-Item -LiteralPath $temporary -Destination $destination -Force
     Move-Item -LiteralPath $resourceTemporary -Destination $resourceDestination -Force
-    Write-Host "Refreshed $($tasks.Count) tasks across $($projects.Count) projects from $source."
-    Write-Host 'Both portal-data.js and resource-data.js are updated. Reload index.html in your browser.'
-    Write-Host 'Review the generated data, then commit and push the approved snapshots to update GitHub Pages.'
+    Move-Item -LiteralPath (Join-Path $staging 'index.js') -Destination (Join-Path $retroDirectory 'index.js') -Force
+    Write-Host "Refreshed $($data.tasks.Count) tasks across $($data.projects.Count) projects from $source."
+    Write-Host "Updated current snapshots and $($archiveDates.Count) available checkpoint(s)."
+    Write-Host 'Review all generated snapshots, then commit and push the approved data to update GitHub Pages.'
 } finally {
-    if ($book) { $book.Close($false) }
+    if ($guard) { $guard.Close($false) }
     if ($excel) { $excel.Quit() }
     if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary }
     if (Test-Path -LiteralPath $resourceTemporary) { Remove-Item -LiteralPath $resourceTemporary }
+    if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
 }
