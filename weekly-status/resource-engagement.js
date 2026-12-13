@@ -49,7 +49,7 @@
         const allocation = result.allocations.get(task) || { named: 0, tbd: 0 };
         const explanation = task.included ? `${task.assignee}: ${fmt(allocation.named)} days; TBD: ${fmt(allocation.tbd)} days in range` : 'Excluded from allocation';
         return `<tr>${[
-        task.solution, task.detail, task.category, task.assignee, task.status, task.complexity || '(blank)',
+        task.solution, task.detail, task.category, task.assignee, task.status, task.explicitHours ? 'Hours' : task.complexity || '(blank)',
         task.included ? fmt(task.effort) : 'Excluded', task.start ? M.iso(task.start) : '-', task.end ? M.iso(task.end) : '-', explanation, task.issues.join('; ')
       ].map(value => `<td>${escape(value)}</td>`).join('')}</tr>`;
       }).join('') || '<tr><td colspan="11">No tasks match these filters and weeks.</td></tr>';

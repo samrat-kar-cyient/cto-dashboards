@@ -49,7 +49,7 @@ WORKDAY(PLAN START, IF(TYPE="Prototype",
   IF(COMPLEXITY="L",2,IF(COMPLEXITY="M",5,10)))-1)
 ```
 
-Resource effort uses that exact working-day argument: Prototype L/M/otherwise
+For snapshots without explicit hours, resource effort uses that exact working-day argument: Prototype L/M/otherwise
 is 1/3/4 days; Production L/M/otherwise is 2/5/10 days. The otherwise branch
 includes blank complexity and is flagged rather than silently replaced.
 Only Production and Prototype tasks contribute effort; subtasks are informational.
@@ -58,6 +58,12 @@ Duration does not replace complexity effort. Completed tasks retain planned load
 not remaining or actual effort. No holiday calendar is supplied by the formula.
 The configurable default five-day weekly capacity is a nominal assumption, not
 workbook availability; filtered percentages represent only the selected workload.
+If task fields include `ESTIMATED HOURS` and `REMAINING HOURS`, unfinished tasks
+use remaining hours, completed tasks use estimated hours, and ten hours equals one
+effort day. Unfinished SOL2 tasks use Monday-Saturday; other tasks use Monday-Friday.
+The dashboard spreads this workload across its date range and does not reproduce
+the workbook's daily allocation. Capacity defaults to five days; choose six for a
+SOL2-only six-day comparison. The capacity setting applies to all resources shown.
 For each named assignee and week, task demand shares capacity proportionally:
 named effort = weekly task effort x min(1, weekly capacity / total weekly demand
 for that assignee). The remainder, and all unassigned effort, is TBD. Allocation is

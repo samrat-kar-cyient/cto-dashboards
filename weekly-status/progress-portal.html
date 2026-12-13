@@ -198,10 +198,10 @@
   };
   const day = value => new Date(value.getFullYear(),value.getMonth(),value.getDate());
   const addDays = (value,n) => new Date(value.getFullYear(),value.getMonth(),value.getDate()+n);
-  const weekdayCount = (a,b) => {
+  const weekdayCount = (a,b,workdays=5) => {
     if (b < a) return 0;
     let count = 0;
-    for (let d=day(a); d<=b; d=addDays(d,1)) if (d.getDay() !== 0 && d.getDay() !== 6) count++;
+    for (let d=day(a); d<=b; d=addDays(d,1)) if (d.getDay() !== 0 && (workdays === 6 || d.getDay() !== 6)) count++;
     return count;
   };
   const fmt = d => d ? d.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}) : '—';
@@ -209,9 +209,10 @@
   const category = t => String(t.category || '').trim() || 'Unspecified';
   const isProduction = t => String(t.fields.TYPE || '').trim().toLowerCase() === 'production';
   const isSubtask = t => String(t.fields.TYPE || '').trim().toLowerCase() === 'subtask';
+  const workdays = t => t.solution === 'SOL2' && typeof t.fields['REMAINING HOURS'] === 'number' && String(t.fields['DEV STATUS'] || '').trim().toLowerCase() !== 'done' ? 6 : 5;
   const schedule = t => {
     const start = date(t.fields['PLAN START']), end = date(t.fields['PLAN END']);
-    return start && end && end >= start && weekdayCount(start,end)>0 ? {start,end} : null;
+    return start && end && end >= start && weekdayCount(start,end,workdays(t))>0 ? {start,end} : null;
   };
   const progress = t => {
     const p = Number(t.fields.PROGRESS);
@@ -222,7 +223,7 @@
     const s = schedule(t);
     if (asOf < s.start) return 0;
     if (asOf >= s.end) return 1;
-    return weekdayCount(s.start,asOf)/weekdayCount(s.start,s.end);
+    return weekdayCount(s.start,asOf,workdays(t))/weekdayCount(s.start,s.end,workdays(t));
   };
   const actual = (t,asOf,today) => {
     const s = schedule(t);
@@ -232,9 +233,9 @@
     if (done && end <= asOf) return 1;
     if (!done && asOf >= today) return progress(t);
     if (asOf < start) return 0;
-    const denominator = weekdayCount(start,done ? end : today);
+    const denominator = weekdayCount(start,done ? end : today,workdays(t));
     if (!denominator) return 0;
-    return (done ? 1 : progress(t))*Math.min(1,weekdayCount(start,asOf)/denominator);
+    return (done ? 1 : progress(t))*Math.min(1,weekdayCount(start,asOf,workdays(t))/denominator);
   };
   const today = day(new Date());
   const friday = d => addDays(d,(5-d.getDay()+7)%7);

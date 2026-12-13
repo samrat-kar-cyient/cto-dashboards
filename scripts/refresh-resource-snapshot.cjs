@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const model = require('../weekly-status/resource-model.js');
 
-const fieldNames = ['TYPE', 'DETAILS', 'ASSIGNEE', 'DEV STATUS', 'COMPLEXITY', 'PLAN START', 'PLAN END', 'CATEGORY', 'SCOPE', 'TYPE2'];
+const fieldNames = ['TYPE', 'DETAILS', 'ASSIGNEE', 'DEV STATUS', 'COMPLEXITY', 'ESTIMATED HOURS', 'REMAINING HOURS', 'PLAN START', 'PLAN END', 'CATEGORY', 'SCOPE', 'TYPE2'];
 function snapshot(source) {
   const match = source.match(/^\s*window\.PORTAL_DATA\s*=\s*([\s\S]*?)\s*;\s*$/);
   if (!match) throw new Error('Expected the approved window.PORTAL_DATA JSON assignment.');

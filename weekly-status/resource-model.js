@@ -11,13 +11,13 @@
   function monday(value) {
     return new Date(+value - ((value.getUTCDay() + 6) % 7) * DAY);
   }
-  function weekdays(start, end) {
+  function weekdays(start, end, workdays = 5) {
     const count = Math.floor((end - start) / DAY) + 1;
     if (count <= 0) return 0;
-    let total = Math.floor(count / 7) * 5;
+    let total = Math.floor(count / 7) * workdays;
     for (let i = 0; i < count % 7; i++) {
       const day = (start.getUTCDay() + i) % 7;
-      if (day !== 0 && day !== 6) total++;
+      if (day !== 0 && (workdays === 6 || day !== 6)) total++;
     }
     return total;
   }
@@ -39,19 +39,26 @@
       if (!projects.has(solution)) projects.set(solution, { id: solution, label: solution });
       const type = text(fields.TYPE);
       const start = date(fields['PLAN START']), end = date(fields['PLAN END']);
-      const days = start && end ? weekdays(start, end) : 0;
       const eligible = ['production', 'prototype'].includes(type.toLowerCase());
+      const status = text(fields['DEV STATUS']) || 'Unknown';
+      const explicitHours = eligible && Object.hasOwn(fields, 'ESTIMATED HOURS');
+      const hours = status.toLowerCase() === 'done' ? fields['ESTIMATED HOURS'] : fields['REMAINING HOURS'];
+      if (explicitHours && (typeof hours !== 'number' || !Number.isFinite(hours) || hours < 0)) {
+        throw new Error(`Invalid explicit hours at task ${index + 1}.`);
+      }
+      const workdays = explicitHours && solution === 'SOL2' && status.toLowerCase() !== 'done' ? 6 : 5;
+      const days = start && end ? weekdays(start, end, workdays) : 0;
       const issues = [];
       if (!eligible) issues.push('Informational / unsupported task type');
       if (!start || !end || end < start || !days) issues.push('Missing or invalid planned working dates');
       const complexity = text(fields.COMPLEXITY).toUpperCase();
-      if (!['L', 'M', 'H'].includes(complexity)) issues.push('Workbook otherwise-complexity branch used');
+      if (!explicitHours && !['L', 'M', 'H'].includes(complexity)) issues.push('Workbook otherwise-complexity branch used');
       return {
         solution, category: text(task.category) || text(fields.CATEGORY || fields.SCOPE || fields.TYPE2) || 'Uncategorized',
-        assignee: text(fields.ASSIGNEE) || 'Unassigned', status: text(fields['DEV STATUS']) || 'Unknown',
-        detail: text(fields.DETAILS), type, complexity, start, end, days, issues,
+        assignee: text(fields.ASSIGNEE) || 'Unassigned', status,
+        detail: text(fields.DETAILS), type, complexity, explicitHours, start, end, days, workdays, issues,
         included: eligible && !!start && !!end && end >= start && days > 0,
-        effort: effort(type, complexity)
+        effort: explicitHours ? hours / 10 : effort(type, complexity)
       };
     });
     return { projects: [...projects.values()], tasks };
@@ -61,7 +68,7 @@
   }
   function aggregate(tasks, from, to, capacity, filters = {}) {
     if (!from || !to || to < from) throw new Error('Select a valid week range.');
-    if (!(capacity > 0 && capacity <= 5)) throw new Error('Weekly capacity must be greater than zero and at most five working days.');
+    if (!(capacity > 0 && capacity <= 6)) throw new Error('Weekly capacity must be greater than zero and at most six working days.');
     if ((to - from) / DAY > 7 * 104) throw new Error('Select no more than 105 weeks at a time.');
     const weeks = [];
     for (let week = monday(from); week <= monday(to); week = new Date(+week + 7 * DAY)) weeks.push(iso(week));
@@ -69,8 +76,8 @@
     for (const task of tasks) {
       if (!task.included) continue;
       for (const week of weeks) {
-        const start = date(week), end = new Date(+start + 4 * DAY);
-        const overlap = weekdays(new Date(Math.max(+task.start, +start)), new Date(Math.min(+task.end, +end)));
+        const start = date(week), end = new Date(+start + (task.workdays - 1) * DAY);
+        const overlap = weekdays(new Date(Math.max(+task.start, +start)), new Date(Math.min(+task.end, +end)), task.workdays);
         if (!overlap) continue;
         const owner = /^(unassigned|tbd)$/i.test(task.assignee) ? 'TBD' : task.assignee;
         const key = `${week}\u0000${owner}`;

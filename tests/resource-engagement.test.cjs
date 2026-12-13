@@ -76,6 +76,32 @@ test('dynamic tasks conserve effort, preserve dates and cap every named week', (
   }
   assert.equal(result.allocations.get(prepared.tasks[2]).named, 0);
 });
+test('explicit hours use SOL2 remaining work and six-day weeks without complexity fallback', () => {
+  const { tasks } = M.prepare({ tasks: [
+    task({ COMPLEXITY: undefined, 'ESTIMATED HOURS': 80, 'REMAINING HOURS': 60, 'PLAN START': '2026-12-12', 'PLAN END': '2026-12-19' }),
+    task({ 'DEV STATUS': 'Done', 'ESTIMATED HOURS': 30, 'REMAINING HOURS': 0, 'PLAN START': '2026-12-07', 'PLAN END': '2026-12-11' })
+  ] });
+  assert.equal(tasks[0].effort, 6);
+  assert.equal(tasks[0].days, 7);
+  assert.equal(tasks[0].workdays, 6);
+  assert.deepEqual(tasks[0].issues, []);
+  assert.equal(tasks[1].effort, 3);
+  assert.equal(tasks[1].workdays, 5);
+  const allocation = M.aggregate(tasks, M.date('2026-12-07'), M.date('2026-12-14'), 6);
+  assert.ok(Math.abs(allocation.allocations.get(tasks[0]).named + allocation.allocations.get(tasks[0]).tbd - 6) < 1e-10);
+  assert.throws(() => M.prepare({ tasks: [task({ 'ESTIMATED HOURS': 30, 'REMAINING HOURS': null })] }), /Invalid explicit hours/);
+});
+test('progress portal recognizes Saturday-only explicit-hours SOL2 plans', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'weekly-status', 'progress-portal.html'), 'utf8');
+  const start = html.indexOf('  const date = value =>');
+  const end = html.indexOf('  const today = day(new Date());', start);
+  assert.ok(start >= 0 && end > start);
+  const { schedule, planned } = new Function(`${html.slice(start, end)}; return { schedule, planned };`)();
+  const saturday = task({ 'PLAN START': '2026-12-12', 'PLAN END': '2026-12-12', 'ESTIMATED HOURS': 5, 'REMAINING HOURS': 5 });
+  assert.ok(schedule(saturday));
+  assert.equal(planned(saturday, new Date(2026, 11, 12)), 1);
+  assert.equal(schedule({ ...saturday, solution: 'SOL3' }), null);
+});
 test('range validation, year boundary and weekend-only tasks', () => {
   assert.throws(() => M.aggregate([], M.date('2026-12-14'), M.date('2026-12-07'), 5));
   assert.throws(() => M.aggregate([], M.date('2026-12-07'), M.date('2026-12-14'), 0));
@@ -84,9 +110,10 @@ test('range validation, year boundary and weekend-only tasks', () => {
   assert.equal(M.prepare({ tasks: [task({ 'PLAN START': '2026-12-12', 'PLAN END': '2026-12-13' })] }).tasks[0].included, false);
 });
 test('public snapshot allowlists approved fields and never executes JavaScript', () => {
-  const source = { tasks: [{ ...task(), sheet: 'private', fields: { ...task().fields, NOTES: 'omit', SECRET: 'omit' } }], source: 'private', sourceHash: 'private' };
+  const source = { tasks: [{ ...task(), sheet: 'private', fields: { ...task().fields, 'ESTIMATED HOURS': 30, 'REMAINING HOURS': 20, NOTES: 'omit', SECRET: 'omit' } }], source: 'private', sourceHash: 'private' };
   const result = snapshot(`window.PORTAL_DATA = ${JSON.stringify(source)};`);
   assert.equal(result.tasks[0].fields.NOTES, undefined);
+  assert.equal(result.tasks[0].fields['REMAINING HOURS'], 20);
   assert.equal(result.source, undefined);
   assert.equal(result.tasks[0].sheet, undefined);
   assert.throws(() => snapshot('window.PORTAL_DATA = {}; process.exit();'));
