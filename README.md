@@ -10,6 +10,10 @@ The site source is `weekly-poc-status/src`. GitHub Pages publishes the contents
 of that folder at the site root. Its `index.html` redirects to
 `./progress-portal.html`, preserving the GitHub Pages repository base path.
 The portal loads `portal-data.js` from the same folder.
+The deployment also generates redirect pages at the former
+`weekly-status/progress-portal.html` and `weekly-status/resource-engagement.html`
+URLs so existing bookmarks continue to work. These are compatibility redirects,
+not duplicate dashboards; the current pages remain at the site root.
 
 Changes to that snapshot, the portal/index pages, JavaScript, CSS, images, or the
 deployment workflow on `main` trigger GitHub Actions. The workflow publishes the

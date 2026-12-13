@@ -58,6 +58,17 @@ jobs:
           test -s _site/index.html
           test -s _site/portal-data.js
           test -s _site/resource-data.js
+          mkdir -p _site/weekly-status
+          for page in progress-portal resource-engagement; do
+            test -s "_site/$page.html"
+            printf '%s\n' \
+              '<!doctype html>' \
+              '<html lang="en"><head><meta charset="utf-8">' \
+              "<meta http-equiv=\"refresh\" content=\"0; url=../$page.html\">" \
+              '<title>Dashboard moved</title></head><body>' \
+              "<p><a href=\"../$page.html\">Open dashboard</a></p>" \
+              '</body></html>' > "_site/weekly-status/$page.html"
+          done
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
