@@ -82,6 +82,10 @@
   tr.subtask td:first-child { padding-left:30px; color:#687b8f; }
   tr.week-group td { background:#eaf1f7; color:#294e6c; font-weight:700; padding:9px 12px; }
   .pill { border-radius:20px; background:#e9f1f8; padding:3px 7px; white-space:nowrap; color:#355775; }
+  .task-status { border-radius:20px; padding:3px 7px; white-space:nowrap; }
+  .status-sme-check { color:#174f9c; background:#e8f1ff; }
+  .status-in-progress { color:#805300; background:#fff2c2; }
+  .status-done { color:#175b32; background:#e1f4e7; }
   .invalid { color:#a35700; font-weight:600; }
   details { margin-top:8px; color:#66798c; }
   summary { cursor:pointer; color:#2575a9; }
@@ -269,6 +273,8 @@
   }
   const completionWeek = task => weekForDate(date(task.fields['PLAN END']));
   const status = (t) => t.fields['DEV STATUS'] || 'Unspecified';
+  const statusClasses = new Map([['sme_check','status-sme-check'],['in progress','status-in-progress'],['done','status-done']]);
+  const statusClass = value => statusClasses.get(String(value).trim().toLowerCase()) || '';
   const assignee = t => String(t.fields['PROD ASSIGNEE'] || '').trim() || 'Unassigned';
   const filterKey = value => String(value).trim().toLowerCase();
   const tasksForSelection = () => data.tasks.filter(t => t.solution === $('solution').value && ($('category').value === '__all__' || category(t) === $('category').value));
@@ -591,7 +597,7 @@
       const issue=isProduction(t) && !validSchedule ? '<div class="invalid">Missing or invalid schedule</div>' : '';
       const showDate = value => date(value) ? fmt(date(value)) : (typeof value === 'string' && value.startsWith('#') ? value : '—');
       const elapsed = f['PLANNED ELAPSED DAYS'];
-      return `<tr class="${isSubtask(t)?'subtask':''}"><td>${isSubtask(t)?'Subtask · ':''}${escape(f.DETAILS)}${issue}<details><summary>More details · row ${t.row}</summary><dl class="details-grid">${details}</dl></details></td><td><span class="pill">${escape(category(t))}</span></td><td>${escape(status(t))}</td><td>${f.PROGRESS===null || f.PROGRESS==='' ? '—' : pct(Number(f.PROGRESS))}</td><td>${escape(showDate(f['PLAN START']))}</td><td>${escape(showDate(f['PLAN END']))}</td><td>${escape(elapsed === null || elapsed === undefined || elapsed === '' ? '—' : elapsed)}</td><td>${escape(showDate(f['ACTUAL END']))}</td><td>${escape(assignee(t))}</td>${['POC ASSIGNEE','OWN_TOOL','MCP','SKILLS'].map(key=>`<td>${escape(f[key] ?? '—')}</td>`).join('')}</tr>`;
+      return `<tr class="${isSubtask(t)?'subtask':''}"><td>${isSubtask(t)?'Subtask · ':''}${escape(f.DETAILS)}${issue}<details><summary>More details · row ${t.row}</summary><dl class="details-grid">${details}</dl></details></td><td><span class="pill">${escape(category(t))}</span></td><td><span class="task-status ${statusClass(status(t))}">${escape(status(t))}</span></td><td>${f.PROGRESS===null || f.PROGRESS==='' ? '—' : pct(Number(f.PROGRESS))}</td><td>${escape(showDate(f['PLAN START']))}</td><td>${escape(showDate(f['PLAN END']))}</td><td>${escape(elapsed === null || elapsed === undefined || elapsed === '' ? '—' : elapsed)}</td><td>${escape(showDate(f['ACTUAL END']))}</td><td>${escape(assignee(t))}</td>${['POC ASSIGNEE','OWN_TOOL','MCP','SKILLS'].map(key=>`<td>${escape(f[key] ?? '—')}</td>`).join('')}</tr>`;
     };
     $('tasks').innerHTML=sorted.map(({week,tasks})=>`<tr class="week-group" data-week="${escape(week.key)}"><td colspan="13">Planned completion · ${escape(week.label)} · ${tasks.length} task${tasks.length===1?'':'s'}</td></tr>`+tasks.map(taskRow).join('')).join('') || '<tr><td class="empty" colspan="13">No tasks match the selected filters. Clear task filters to see all tasks in this selection.</td></tr>';
   }

@@ -113,7 +113,7 @@ test('progress task rows show elapsed calendar days, including zero and missing 
   const render = new Function(`
     const escape = value => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
     const schedule = () => true, isProduction = () => true, isSubtask = () => false;
-    const category = () => 'Category', status = () => 'Status', pct = value => String(value);
+    const category = () => 'Category', status = () => 'Status', statusClass = () => '', pct = value => String(value);
     const date = () => null, fmt = () => '', assignee = () => 'Assignee';
     ${html.slice(start, end)}
     return taskRow;
@@ -124,6 +124,18 @@ test('progress task rows show elapsed calendar days, including zero and missing 
     assert.equal(cells[6], expected);
     assert.equal(cells.length, 13);
   }
+});
+test('progress status styling is case-insensitive and leaves other statuses neutral', () => {
+  const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
+  const start = html.indexOf('  const statusClasses =');
+  const end = html.indexOf('  const filterKey =', start);
+  assert.ok(start >= 0 && end > start);
+  const statusClass = new Function(`${html.slice(start, end)}; return statusClass;`)();
+  assert.equal(statusClass(' SME_CHECK '), 'status-sme-check');
+  assert.equal(statusClass('In Progress'), 'status-in-progress');
+  assert.equal(statusClass('done'), 'status-done');
+  assert.equal(statusClass('Not Started'), '');
+  assert.equal(statusClass('constructor'), '');
 });
 test('range validation, year boundary and weekend-only tasks', () => {
   assert.throws(() => M.aggregate([], M.date('2026-12-14'), M.date('2026-12-07'), 5));
