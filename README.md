@@ -52,13 +52,19 @@ dates, and metadata, before committing an updated snapshot.
 
 ## Resource engagement
 
-The SOL2, SOL3 and SOL4 task tables share the same 23 columns and column order.
+The SOL2, SOL3 and SOL4 task tables share the same 24 columns and column order.
 The common schema includes `own_tool`, `MCP`, `skills`, `Prod Assignee`,
 `POC Assignee` and `Efforts`; existing `Region`, `INPUTS RECEIVED` and
 `OUTPUTS PRODUCED` columns are retained on all three sheets. The workbook
 contains only these task sheets; the portal does not use the former helper and
 pending-point sheets. Refresh requires the six new task columns and exports
 their uppercase field names.
+
+`Planned Elapsed Days` is calculated by the workbook as `PLAN END - PLAN START`
+in calendar days, including weekends. Same-day plans yield zero; missing or
+non-numeric dates yield blank, and reversed dates yield a negative value.
+The progress portal shows this column; it is elapsed time, not resource effort,
+and does not change resource allocation calculations.
 
 Both dashboards use **only `Prod Assignee`** for assignee filters and resource
 allocation. Blank production assignments remain Unassigned/TBD, even if a POC

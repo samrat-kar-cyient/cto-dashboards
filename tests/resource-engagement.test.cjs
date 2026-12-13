@@ -105,6 +105,26 @@ test('progress portal recognizes Saturday-only explicit-hours SOL2 plans', () =>
   assert.equal(planned(saturday, new Date(2026, 11, 12)), 1);
   assert.equal(schedule({ ...saturday, solution: 'SOL3' }), null);
 });
+test('progress task rows show elapsed calendar days, including zero and missing values', () => {
+  const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
+  const start = html.indexOf('    const taskRow=t=>{');
+  const end = html.indexOf("    $('tasks').innerHTML=", start);
+  assert.ok(start >= 0 && end > start);
+  const render = new Function(`
+    const escape = value => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    const schedule = () => true, isProduction = () => true, isSubtask = () => false;
+    const category = () => 'Category', status = () => 'Status', pct = value => String(value);
+    const date = () => null, fmt = () => '', assignee = () => 'Assignee';
+    ${html.slice(start, end)}
+    return taskRow;
+  `)();
+  for (const [value, expected] of [[3, '3'], [0, '0'], [-3, '-3'], [null, '—'], ['', '—'], ['#VALUE!', '#VALUE!']]) {
+    const row = render({ ...task({ 'PLANNED ELAPSED DAYS': value }), row: 2 });
+    const cells = [...row.matchAll(/<td>(.*?)<\/td>/g)].map(match => match[1]);
+    assert.equal(cells[6], expected);
+    assert.equal(cells.length, 13);
+  }
+});
 test('range validation, year boundary and weekend-only tasks', () => {
   assert.throws(() => M.aggregate([], M.date('2026-12-14'), M.date('2026-12-07'), 5));
   assert.throws(() => M.aggregate([], M.date('2026-12-07'), M.date('2026-12-14'), 0));
@@ -204,6 +224,18 @@ test('all exported task sheets share a schema and both generated snapshots stay 
   const schema = Object.keys(data.tasks[0].fields).sort();
   for (const item of data.tasks) assert.deepEqual(Object.keys(item.fields).sort(), schema, item.solution);
   assert.deepEqual(read(fs.readFileSync(path.join(sourceDirectory, 'resource-data.js'), 'utf8')), snapshot(source));
+});
+test('published elapsed days match the planned date difference on every valid task', () => {
+  const source = fs.readFileSync(path.join(sourceDirectory, 'portal-data.js'), 'utf8');
+  const data = JSON.parse(source.match(/^window\.PORTAL_DATA = ([\s\S]*);\s*$/)[1]);
+  let checked = 0;
+  for (const { fields } of data.tasks) {
+    const start = M.date(fields['PLAN START']), end = M.date(fields['PLAN END']);
+    if (!start || !end) continue;
+    assert.equal(fields['PLANNED ELAPSED DAYS'], (end - start) / M.DAY);
+    checked++;
+  }
+  assert.ok(checked > 0);
 });
 test('relocated refresh CLI resolves defaults beside the script, not the working directory', t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'portal-refresh-'));
