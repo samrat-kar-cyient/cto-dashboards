@@ -140,6 +140,7 @@ test('progress status styling is case-insensitive and leaves other statuses neut
 });
 test('structure progress counts all task rows, escapes cells and hides historical data', () => {
   const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
+  assert.match(html, /<tbody id="tasks"><\/tbody><\/table><\/div>\s*<\/section>\s*<section[^>]*id="structure-section"/);
   const start = html.indexOf('  function renderStructureProgress() {');
   const end = html.indexOf("  $('solution').addEventListener", start);
   assert.ok(start >= 0 && end > start);
