@@ -14,6 +14,7 @@ on:
       - weekly-poc-status/src/**/*.ico
       - .github/workflows/deploy.yml
       - tests/**/*.cjs
+      - tests/**/*.ps1
   workflow_dispatch:
 
 permissions:

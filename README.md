@@ -25,8 +25,9 @@ On Windows with Microsoft Excel and Node.js installed, save and close
 `weekly-poc-status/master-project-plan.xlsx` and
 `weekly-poc-status/structure-progress.xlsx`, then run
 `weekly-poc-status/src/Refresh portal.cmd` from any working directory.
-The refresh opens the workbooks read-only, recalculates them, and generates
-`portal-data.js`, `resource-data.js` and `structure-data.js` in `weekly-poc-status/src`. It also
+The refresh reschedules overdue tasks in the master workbook, saves any changes,
+and generates `portal-data.js`, `resource-data.js` and `structure-data.js` in
+`weekly-poc-status/src`. The structure workbook is opened read-only. It also
 generates checkpoint snapshots and an index under `weekly-poc-status/src/retro`.
 The snapshots are generated and validated before replacing existing files. The HTML
 pages load these snapshots; they do not need to be rewritten after each refresh.
@@ -41,6 +42,16 @@ run succeeds before checking the public page. Local changes alone do not update
 the site. Workbook inputs must stay local and are ignored by Git.
 Never use `git add -f` to override those exclusions. Refresh tools are versioned
 but run locally only; GitHub Actions never opens the workbook.
+
+For each task with a planned end on or before the current ISO week's Monday,
+refresh moves the planned end to that week's Friday unless the development
+status is `DONE` (case-insensitive). This includes subtasks and blank statuses;
+blank dates are left alone and unrecognized dates produce a warning. A formula
+in a rescheduled planned-end cell is replaced with a fixed date. On weekends,
+the target remains the Friday that just passed. Other formulas are recalculated.
+Refresh edits a working copy and creates a verified, Git-ignored backup in
+`weekly-poc-status/backups` when replacing the master workbook. Close the master
+workbook before running refresh. Historical checkpoint workbooks are never rescheduled.
 
 The deployment uses an explicit public-asset allowlist: tracked HTML, CSS,
 JavaScript, PNG, JPG, SVG, and ICO files under `weekly-poc-status/src`, with the
@@ -114,7 +125,7 @@ assignee exists. `POC Assignee` is informational. Existing SOL3/SOL4 `ASSIGNEE`
 values were moved to `Prod Assignee`. Their `COMPLEXITY` columns were renamed to
 `Efforts`, retaining their L/M/H values and the original working-day formula.
 The new fields are shown in the task tables and included in generated snapshots;
-review them before public deployment. Refresh still opens the workbook read-only.
+review them before public deployment.
 
 The separate `resource-engagement.html` page (also published at the site root) does not change progress
 calculations or the all-project PDF report. It discovers projects from the snapshot

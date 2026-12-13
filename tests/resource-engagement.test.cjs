@@ -13,6 +13,9 @@ const task = (fields = {}, solution = 'SOL2') => ({
   solution, category: 'Frame',
   fields: { TYPE: 'Production', DETAILS: 'Test task', 'PROD ASSIGNEE': 'A', EFFORTS: 'M', 'DEV STATUS': 'In Progress', 'PLAN START': '2026-12-07', 'PLAN END': '2026-12-18', ...fields }
 });
+test('Excel refresh reschedules overdue tasks and preserves a backup', { skip: process.platform !== 'win32' }, () => {
+  execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'refresh-reschedule.test.ps1')], { stdio: 'pipe' });
+});
 test('exact workbook effort argument including otherwise branch', () => {
   assert.deepEqual(['L', 'M', 'H', '', 'other'].map(level => M.effort('Prototype', level)), [1, 3, 4, 4, 4]);
   assert.deepEqual(['L', 'M', 'H', '', 'other'].map(level => M.effort('Production', level)), [2, 5, 10, 10, 10]);
