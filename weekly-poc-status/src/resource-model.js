@@ -51,11 +51,12 @@
       const issues = [];
       if (!eligible) issues.push('Informational / unsupported task type');
       if (!start || !end || end < start || !days) issues.push('Missing or invalid planned working dates');
-      const complexity = text(fields.COMPLEXITY).toUpperCase();
-      if (!explicitHours && !['L', 'M', 'H'].includes(complexity)) issues.push('Workbook otherwise-complexity branch used');
+      const complexity = text(fields.EFFORTS).toUpperCase();
+      if (!explicitHours && !['L', 'M', 'H'].includes(complexity)) issues.push('Workbook otherwise-effort branch used');
       return {
         solution, category: text(task.category) || text(fields.CATEGORY || fields.SCOPE || fields.TYPE2) || 'Uncategorized',
-        assignee: text(fields.ASSIGNEE) || 'Unassigned', status,
+        assignee: text(fields['PROD ASSIGNEE']) || 'Unassigned', status,
+        pocAssignee: text(fields['POC ASSIGNEE']), ownTool: text(fields.OWN_TOOL), mcp: text(fields.MCP), skills: text(fields.SKILLS),
         detail: text(fields.DETAILS), type, complexity, explicitHours, start, end, days, workdays, issues,
         included: eligible && !!start && !!end && end >= start && days > 0,
         effort: explicitHours ? hours / 10 : effort(type, complexity)

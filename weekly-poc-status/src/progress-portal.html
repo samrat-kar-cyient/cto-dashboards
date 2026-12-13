@@ -167,15 +167,15 @@
     <div class="section-head"><div><h2>Detailed tasks</h2><p class="muted" id="task-count" aria-live="polite"></p></div></div>
     <div class="task-filters">
       <div><label for="task-status">Status</label><select id="task-status"></select></div>
-      <div><label for="task-assignee">Assignee</label><select id="task-assignee"></select></div>
+      <div><label for="task-assignee">Production assignee</label><select id="task-assignee"></select></div>
       <div><label for="task-category">Category</label><select id="task-category"></select></div>
       <div><label for="completion-week">Planned completion week</label><select id="completion-week"></select></div>
       <div><label for="search">Search tasks</label><input id="search" type="search" placeholder="Search task or notes"></div>
       <button id="clear-task-filters" type="button">Clear task filters</button>
     </div>
     <p class="muted" style="margin-top:10px">Tasks are grouped by their own planned completion date. The current week is selected on load; choose all weeks to include missing or invalid dates.</p>
-    <div class="table-wrap"><table><thead><tr><th>Task</th><th>Category</th><th>Status</th><th>Progress</th><th>Plan start</th><th>Plan end</th><th>Actual end</th><th>Assignee</th></tr></thead><tbody id="tasks"></tbody></table></div>
-    <p class="method">Data is a published snapshot. Save and close <strong>weekly-poc-status/master-project-plan.xlsx</strong>, run <strong>Refresh portal.cmd</strong> in the local <strong>weekly-poc-status/src</strong> folder, then reload your local preview. The refresh updates both portal and resource snapshots; review, commit and push them to update GitHub Pages. For PDF export, choose <strong>Save as PDF</strong> and turn off <strong>Headers and footers</strong> in the browser's print settings to omit browser-added file URLs; report page numbers are included. The refresh reads the workbook locally using Excel; it does not modify or upload it. New project sheets need the task columns TYPE, DETAILS, DEV STATUS, PROGRESS, PLAN START, PLAN END, ACTUAL START and ACTUAL END; CATEGORY, SCOPE or TYPE2 supplies an optional category. Name incomplete project sheets ending in “Tasks” so refresh can report missing columns. Tasks entered below the table are included; TYPE must be Production and planned dates valid for chart progress.</p>
+    <div class="table-wrap"><table><thead><tr><th>Task</th><th>Category</th><th>Status</th><th>Progress</th><th>Plan start</th><th>Plan end</th><th>Actual end</th><th>Production assignee</th><th>POC assignee</th><th>Own tool</th><th>MCP</th><th>Skills</th><th>Efforts</th></tr></thead><tbody id="tasks"></tbody></table></div>
+    <p class="method">Data is a published snapshot. Save and close <strong>weekly-poc-status/master-project-plan.xlsx</strong>, run <strong>Refresh portal.cmd</strong> in the local <strong>weekly-poc-status/src</strong> folder, then reload your local preview. The refresh updates both portal and resource snapshots; review, commit and push them to update GitHub Pages. Only <strong>Prod Assignee</strong> drives assignee filters and resource allocation; POC Assignee is informational. For PDF export, choose <strong>Save as PDF</strong> and turn off <strong>Headers and footers</strong> in the browser's print settings to omit browser-added file URLs; report page numbers are included. The refresh reads the workbook locally using Excel; it does not modify or upload it. New project sheets need TYPE, DETAILS, DEV STATUS, PROGRESS, PLAN START, PLAN END, ACTUAL START, ACTUAL END, own_tool, MCP, skills, Prod Assignee, POC Assignee and Efforts; CATEGORY, SCOPE or TYPE2 supplies an optional category. Name incomplete project sheets ending in “Tasks” so refresh can report missing columns. Tasks entered below the table are included; TYPE must be Production and planned dates valid for chart progress.</p>
   </section>
 </main>
 <div class="print-report" id="print-report"></div>
@@ -269,7 +269,7 @@
   }
   const completionWeek = task => weekForDate(date(task.fields['PLAN END']));
   const status = (t) => t.fields['DEV STATUS'] || 'Unspecified';
-  const assignee = t => String(t.fields.ASSIGNEE || '').trim() || 'Unassigned';
+  const assignee = t => String(t.fields['PROD ASSIGNEE'] || '').trim() || 'Unassigned';
   const filterKey = value => String(value).trim().toLowerCase();
   const tasksForSelection = () => data.tasks.filter(t => t.solution === $('solution').value && ($('category').value === '__all__' || category(t) === $('category').value));
   const projects = Array.isArray(data.projects) ? data.projects : [...new Set(data.tasks.map(t=>t.solution))].map(id=>({id,label:id,categoryLabel:({SOL2:'Structure',SOL3:'Level',SOL4:'2D / 3D'})[id] || 'Category'}));
@@ -590,9 +590,9 @@
       const f=t.fields, validSchedule=schedule(t), details=Object.entries(f).filter(([k,v])=>v!==null && v!=='' && k!=='DETAILS').map(([k,v])=>`<dt>${escape(k)}</dt><dd>${escape(v)}</dd>`).join('');
       const issue=isProduction(t) && !validSchedule ? '<div class="invalid">Missing or invalid schedule</div>' : '';
       const showDate = value => date(value) ? fmt(date(value)) : (typeof value === 'string' && value.startsWith('#') ? value : '—');
-      return `<tr class="${isSubtask(t)?'subtask':''}"><td>${isSubtask(t)?'Subtask · ':''}${escape(f.DETAILS)}${issue}<details><summary>More details · row ${t.row}</summary><dl class="details-grid">${details}</dl></details></td><td><span class="pill">${escape(category(t))}</span></td><td>${escape(status(t))}</td><td>${f.PROGRESS===null || f.PROGRESS==='' ? '—' : pct(Number(f.PROGRESS))}</td><td>${escape(showDate(f['PLAN START']))}</td><td>${escape(showDate(f['PLAN END']))}</td><td>${escape(showDate(f['ACTUAL END']))}</td><td>${escape(f.ASSIGNEE || '—')}</td></tr>`;
+      return `<tr class="${isSubtask(t)?'subtask':''}"><td>${isSubtask(t)?'Subtask · ':''}${escape(f.DETAILS)}${issue}<details><summary>More details · row ${t.row}</summary><dl class="details-grid">${details}</dl></details></td><td><span class="pill">${escape(category(t))}</span></td><td>${escape(status(t))}</td><td>${f.PROGRESS===null || f.PROGRESS==='' ? '—' : pct(Number(f.PROGRESS))}</td><td>${escape(showDate(f['PLAN START']))}</td><td>${escape(showDate(f['PLAN END']))}</td><td>${escape(showDate(f['ACTUAL END']))}</td><td>${escape(assignee(t))}</td>${['POC ASSIGNEE','OWN_TOOL','MCP','SKILLS','EFFORTS'].map(key=>`<td>${escape(f[key] ?? '—')}</td>`).join('')}</tr>`;
     };
-    $('tasks').innerHTML=sorted.map(({week,tasks})=>`<tr class="week-group" data-week="${escape(week.key)}"><td colspan="8">Planned completion · ${escape(week.label)} · ${tasks.length} task${tasks.length===1?'':'s'}</td></tr>`+tasks.map(taskRow).join('')).join('') || '<tr><td class="empty" colspan="8">No tasks match the selected filters. Clear task filters to see all tasks in this selection.</td></tr>';
+    $('tasks').innerHTML=sorted.map(({week,tasks})=>`<tr class="week-group" data-week="${escape(week.key)}"><td colspan="13">Planned completion · ${escape(week.label)} · ${tasks.length} task${tasks.length===1?'':'s'}</td></tr>`+tasks.map(taskRow).join('')).join('') || '<tr><td class="empty" colspan="13">No tasks match the selected filters. Clear task filters to see all tasks in this selection.</td></tr>';
   }
   $('solution').addEventListener('change',()=>{setCategories();syncTaskFilters();render();});
   $('category').addEventListener('change',()=>{syncTaskFilters();render();});

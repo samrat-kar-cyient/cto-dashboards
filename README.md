@@ -52,25 +52,41 @@ dates, and metadata, before committing an updated snapshot.
 
 ## Resource engagement
 
+The SOL2, SOL3 and SOL4 task tables share the same 23 columns and column order.
+The common schema includes `own_tool`, `MCP`, `skills`, `Prod Assignee`,
+`POC Assignee` and `Efforts`; existing `Region`, `INPUTS RECEIVED` and
+`OUTPUTS PRODUCED` columns are retained on all three sheets. The workbook
+contains only these task sheets; the portal does not use the former helper and
+pending-point sheets. Refresh requires the six new task columns and exports
+their uppercase field names.
+
+Both dashboards use **only `Prod Assignee`** for assignee filters and resource
+allocation. Blank production assignments remain Unassigned/TBD, even if a POC
+assignee exists. `POC Assignee` is informational. Existing SOL3/SOL4 `ASSIGNEE`
+values were moved to `Prod Assignee`. Their `COMPLEXITY` columns were renamed to
+`Efforts`, retaining their L/M/H values and the original working-day formula.
+The new fields are shown in the task tables and included in generated snapshots;
+review them before public deployment. Refresh still opens the workbook read-only.
+
 The separate `resource-engagement.html` page (also published at the site root) does not change progress
 calculations or the all-project PDF report. It discovers projects from the snapshot
-and provides project, category, original assignee, allocated resource, status and
+and provides project, category, production assignee, allocated resource, status and
 week-range filters. Informational subtasks and invalid schedules are excluded.
 
 The master sheet's planned-end formula is:
 
 ```text
 WORKDAY(PLAN START, IF(TYPE="Prototype",
-  IF(COMPLEXITY="L",1,IF(COMPLEXITY="M",3,4)),
-  IF(COMPLEXITY="L",2,IF(COMPLEXITY="M",5,10)))-1)
+  IF(Efforts="L",1,IF(Efforts="M",3,4)),
+  IF(Efforts="L",2,IF(Efforts="M",5,10)))-1)
 ```
 
 For snapshots without explicit hours, resource effort uses that exact working-day argument: Prototype L/M/otherwise
 is 1/3/4 days; Production L/M/otherwise is 2/5/10 days. The otherwise branch
-includes blank complexity and is flagged rather than silently replaced.
+includes blank effort bands and is flagged rather than silently replaced.
 Only Production and Prototype tasks contribute effort; subtasks are informational.
 Effort is spread proportionally over the inclusive Monday-Friday planned dates.
-Duration does not replace complexity effort. Completed tasks retain planned load,
+Duration does not replace effort-band estimates. Completed tasks retain planned load,
 not remaining or actual effort. No holiday calendar is supplied by the formula.
 The configurable default five-day weekly capacity is a nominal assumption, not
 workbook availability; filtered percentages represent only the selected workload.

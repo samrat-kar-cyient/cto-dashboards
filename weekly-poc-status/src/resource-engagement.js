@@ -49,13 +49,13 @@
         const allocation = result.allocations.get(task) || { named: 0, tbd: 0 };
         const explanation = task.included ? `${task.assignee}: ${fmt(allocation.named)} days; TBD: ${fmt(allocation.tbd)} days in range` : 'Excluded from allocation';
         return `<tr>${[
-        task.solution, task.detail, task.category, task.assignee, task.status, task.explicitHours ? 'Hours' : task.complexity || '(blank)',
+        task.solution, task.detail, task.category, task.assignee, task.pocAssignee, task.ownTool, task.mcp, task.skills, task.status, task.explicitHours ? 'Hours' : task.complexity || '(blank)',
         task.included ? fmt(task.effort) : 'Excluded', task.start ? M.iso(task.start) : '-', task.end ? M.iso(task.end) : '-', explanation, task.issues.join('; ')
       ].map(value => `<td>${escape(value)}</td>`).join('')}</tr>`;
-      }).join('') || '<tr><td colspan="11">No tasks match these filters and weeks.</td></tr>';
+      }).join('') || '<tr><td colspan="15">No tasks match these filters and weeks.</td></tr>';
       const peak = Math.max(0, ...chart.map(item => item.tbd / result.capacity));
       $('summary').textContent = `${namedRows.length} named resources; ${fmt(namedRows.reduce((sum, row) => sum + row.total, 0))} named effort days; ${fmt(tbdTotal)} TBD days in range. Peak TBD need: ${fmt(peak)} person-equivalents (${Math.ceil(peak - 1e-10)} whole people) in a week.`;
-      $('quality').textContent = `${visible.length} tasks shown; ${selected.filter(task => !task.included).length} excluded from effort; ${selected.filter(task => task.included && task.issues.length).length} otherwise-complexity fallbacks. Excluded tasks stay visible even without valid dates.`;
+      $('quality').textContent = `${visible.length} tasks shown; ${selected.filter(task => !task.included).length} excluded from effort; ${selected.filter(task => task.included && task.issues.length).length} otherwise-effort fallbacks. Excluded tasks stay visible even without valid dates.`;
       $('error').hidden = true;
     } catch (error) {
       $('error').textContent = error.message;
