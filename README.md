@@ -22,16 +22,18 @@ without reading Excel or using private paths or secrets. It can also be run
 manually from the Actions tab.
 
 On Windows with Microsoft Excel and Node.js installed, save and close
-`weekly-poc-status/master-project-plan.xlsx`, then run
+`weekly-poc-status/master-project-plan.xlsx` and
+`weekly-poc-status/structure-progress.xlsx`, then run
 `weekly-poc-status/src/Refresh portal.cmd` from any working directory.
-The refresh opens the workbook read-only, recalculates it, and generates
-`portal-data.js` and `resource-data.js` in `weekly-poc-status/src`. It also
+The refresh opens the workbooks read-only, recalculates them, and generates
+`portal-data.js`, `resource-data.js` and `structure-data.js` in `weekly-poc-status/src`. It also
 generates checkpoint snapshots and an index under `weekly-poc-status/src/retro`.
 The snapshots are generated and validated before replacing existing files. The HTML
 pages load these snapshots; they do not need to be rewritten after each refresh.
 Open `weekly-poc-status/src/index.html` for a local preview.
 Review all generated snapshots. Commit only the approved
-`weekly-poc-status/src/portal-data.js`, `weekly-poc-status/src/resource-data.js`
+`weekly-poc-status/src/portal-data.js`, `weekly-poc-status/src/resource-data.js`,
+`weekly-poc-status/src/structure-data.js`
 and `weekly-poc-status/src/retro/*.js`
 (plus any intended portal changes), then push
 `main`. Confirm the **Deploy dashboard**
@@ -69,6 +71,8 @@ The checkpoint date controls the portal's reporting week, progress calculations,
 charts, default task week and PDF report. Actual history remains an estimate
 from the values in that snapshot, not independently recorded history.
 Resource engagement continues to show the latest snapshot only.
+Structure progress is hidden in historical views because historical structure
+workbooks are not available.
 
 Existing generated checkpoint snapshots remain available if their source
 workbooks are later removed. To permanently remove a checkpoint, remove its
@@ -76,6 +80,17 @@ generated date-named JavaScript file too and rerun the refresh. Historical data
 is public once committed and deployed: review every checkpoint snapshot, not
 just the latest one. GitHub Actions deploys the reviewed JavaScript files;
 workbooks are never deployed.
+
+## Structure progress
+
+The latest portal view includes the Excel table from
+`structure-progress.xlsx`, independently of the task filters. The workbook
+must contain one table whose first two columns are `Tasks` and `Stage`, followed
+by the structure columns. The `Contribution` row is displayed but excluded
+from completion. Each box counts `DONE` statuses divided by all task rows,
+including rows with blank statuses. This differs from the workbook's current
+formula, which covers only part of the table. The structure section is not
+included in the existing PDF report.
 
 ## Resource engagement
 

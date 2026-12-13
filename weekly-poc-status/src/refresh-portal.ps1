@@ -4,12 +4,15 @@ if ($PSVersionTable.PSVersion.Major -lt 6) {
 }
 $directory = $PSScriptRoot
 $source = Join-Path (Split-Path -Parent $directory) 'master-project-plan.xlsx'
+$structureSource = Join-Path (Split-Path -Parent $directory) 'structure-progress.xlsx'
 $checkpointDirectory = Join-Path (Split-Path -Parent $directory) 'checkpoints'
 $retroDirectory = Join-Path $directory 'retro'
 $destination = Join-Path $directory 'portal-data.js'
 $temporary = Join-Path $directory ('portal-data.' + [guid]::NewGuid().ToString('N') + '.tmp')
 $resourceDestination = Join-Path $directory 'resource-data.js'
 $resourceTemporary = Join-Path $directory ('resource-data.' + [guid]::NewGuid().ToString('N') + '.tmp')
+$structureDestination = Join-Path $directory 'structure-data.js'
+$structureTemporary = Join-Path $directory ('structure-data.' + [guid]::NewGuid().ToString('N') + '.tmp')
 $staging = Join-Path $directory ('.retro-refresh-' + [guid]::NewGuid().ToString('N'))
 $required = @('TYPE', 'DETAILS', 'DEV STATUS', 'PROGRESS', 'PLAN START', 'PLAN END', 'PLANNED ELAPSED DAYS', 'ACTUAL START', 'ACTUAL END', 'OWN_TOOL', 'MCP', 'SKILLS', 'PROD ASSIGNEE', 'POC ASSIGNEE', 'EFFORTS')
 $dateFields = @('PLAN START', 'PLAN END', 'ACTUAL START', 'ACTUAL END', 'PROJECTED END')
@@ -168,6 +171,74 @@ function Get-CheckpointDate([string]$value) {
     return $parsed.ToString('yyyy-MM-dd')
 }
 
+function Get-StructureData([string]$source) {
+    $book = $null
+    try {
+        if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "Structure workbook not found: $source" }
+        $before = Get-FileHash -LiteralPath $source -Algorithm SHA256
+        $sourceModified = (Get-Item -LiteralPath $source).LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss')
+        $book = $excel.Workbooks.Open($source, 0, $true)
+        if (-not $book.ReadOnly) { throw 'Structure workbook did not open read-only.' }
+        $excel.CalculateFullRebuild()
+        $candidate = $null
+        foreach ($sheet in $book.Worksheets) {
+            foreach ($table in $sheet.ListObjects) {
+                if ($table.ListColumns.Count -ge 3 -and
+                    ([string]$table.HeaderRowRange.Cells.Item(1, 1).Value2).Trim() -ieq 'Tasks' -and
+                    ([string]$table.HeaderRowRange.Cells.Item(1, 2).Value2).Trim() -ieq 'Stage') {
+                    if ($candidate) { throw 'Structure workbook has multiple tables beginning with Tasks and Stage.' }
+                    $candidate = $table
+                }
+            }
+        }
+        if (-not $candidate) { throw 'Structure workbook needs a table beginning with Tasks, Stage and at least one structure column.' }
+        $names = [System.Collections.Generic.List[string]]::new()
+        $seen = @{}
+        for ($col = 3; $col -le $candidate.ListColumns.Count; $col++) {
+            $name = ([string]$candidate.HeaderRowRange.Cells.Item(1, $col).Value2).Trim()
+            if (-not $name -or $seen.ContainsKey($name)) { throw "Structure table contains an empty or duplicate structure name: '$name'." }
+            $seen[$name] = $true
+            $names.Add($name)
+        }
+        $rows = [System.Collections.Generic.List[object]]::new()
+        $taskCount = 0
+        for ($row = 1; $row -le $candidate.ListRows.Count; $row++) {
+            $cells = $candidate.ListRows.Item($row).Range
+            $values = [System.Collections.Generic.List[object]]::new()
+            for ($col = 1; $col -le $candidate.ListColumns.Count; $col++) {
+                $cell = $cells.Cells.Item(1, $col)
+                $value = $cell.Value2
+                if ($null -ne $value -and ($value -is [double] -or $value -is [int]) -and $value -le -2146820000) {
+                    throw "Structure table has an Excel error at $($cell.Address()): $($cell.Text)."
+                }
+                $values.Add($value)
+            }
+            $label = ([string]$values[0]).Trim()
+            if (-not $label) {
+                if (@($values | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) }).Count) {
+                    throw "Structure table row $($cells.Row) has data but no task name."
+                }
+                continue
+            }
+            $contribution = $label -ieq 'Contribution'
+            if (-not $contribution) { $taskCount++ }
+            $rows.Add([ordered]@{ contribution = $contribution; cells = @($values.ToArray()) })
+        }
+        if (-not $taskCount) { throw 'Structure table has no task rows.' }
+        $book.Close($false)
+        $book = $null
+        if ($before.Hash -ne (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash) { throw 'Structure workbook changed during refresh. Save it and refresh again.' }
+        return [ordered]@{
+            source = [IO.Path]::GetFileName($source)
+            sourceModified = $sourceModified
+            structures = @($names.ToArray())
+            rows = @($rows.ToArray())
+        }
+    } finally {
+        if ($book) { $book.Close($false) }
+    }
+}
+
 try {
     $node = (Get-Command node -CommandType Application -ErrorAction Stop).Source
     New-Item -ItemType Directory -Path $staging | Out-Null
@@ -211,6 +282,9 @@ try {
     [System.IO.File]::WriteAllText($temporary, "window.PORTAL_DATA = $json;`r`n", [System.Text.UTF8Encoding]::new($false))
     & $node (Join-Path $directory 'refresh-resource-snapshot.cjs') $temporary $resourceTemporary
     if ($LASTEXITCODE -ne 0) { throw 'Resource snapshot generation failed. Existing snapshots have not been replaced.' }
+    $structureData = Get-StructureData $structureSource
+    $structureJson = $structureData | ConvertTo-Json -Depth 8 -Compress
+    [System.IO.File]::WriteAllText($structureTemporary, "window.STRUCTURE_PROGRESS = $structureJson;`r`n", [System.Text.UTF8Encoding]::new($false))
     $index = @($archiveDates.Keys | Sort-Object -Descending | ForEach-Object { [ordered]@{ date = $_ } })
     $indexJson = ConvertTo-Json -InputObject @($index) -Depth 4 -Compress
     [System.IO.File]::WriteAllText((Join-Path $staging 'index.js'), "window.PORTAL_RETRO_INDEX = $indexJson;`r`n", [System.Text.UTF8Encoding]::new($false))
@@ -220,6 +294,7 @@ try {
     }
     Move-Item -LiteralPath $temporary -Destination $destination -Force
     Move-Item -LiteralPath $resourceTemporary -Destination $resourceDestination -Force
+    Move-Item -LiteralPath $structureTemporary -Destination $structureDestination -Force
     Move-Item -LiteralPath (Join-Path $staging 'index.js') -Destination (Join-Path $retroDirectory 'index.js') -Force
     Write-Host "Refreshed $($data.tasks.Count) tasks across $($data.projects.Count) projects from $source."
     Write-Host "Updated current snapshots and $($archiveDates.Count) available checkpoint(s)."
@@ -229,5 +304,6 @@ try {
     if ($excel) { $excel.Quit() }
     if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary }
     if (Test-Path -LiteralPath $resourceTemporary) { Remove-Item -LiteralPath $resourceTemporary }
+    if (Test-Path -LiteralPath $structureTemporary) { Remove-Item -LiteralPath $structureTemporary }
     if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
 }

@@ -98,6 +98,14 @@
   .details-grid dt { color:#6f8192; } .details-grid dd { margin:0; white-space:pre-wrap; }
   .empty { color:#6a7d8f; padding:24px; text-align:center; }
   .method { margin-top:16px; font-size:12px; color:#687a8e; line-height:1.65; }
+  .structure-cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px; margin-top:12px; }
+  .structure-card { border:1px solid #dfe7ef; border-radius:8px; padding:10px; background:#f7fafd; }
+  .structure-card strong { display:block; font-size:12px; overflow-wrap:anywhere; }
+  .structure-card b { display:block; color:#205f91; font-size:20px; margin-top:4px; }
+  .structure-table { min-width:max-content; }
+  .structure-table th:not(:first-child), .structure-table td:not(:first-child) { min-width:120px; }
+  .structure-table th:first-child, .structure-table td:first-child { position:sticky; left:0; background:white; z-index:1; }
+  .structure-table th:first-child { background:#f4f7fa; z-index:2; }
   @media(max-width:800px) { main { padding:10px 16px 32px; } }
   @page {
     size:A4 landscape;
@@ -186,12 +194,20 @@
     </div>
     <p class="muted" style="margin-top:10px">Tasks are grouped by their own planned completion date. The current week is selected on load; choose all weeks to include missing or invalid dates.</p>
     <div class="table-wrap"><table><thead><tr><th>Task</th><th>Category</th><th>Status</th><th>Progress</th><th>Plan start</th><th>Plan end</th><th title="Plan end minus plan start in calendar days">Efforts</th><th>Actual end</th><th>Production assignee</th><th>POC assignee</th><th>Own tool</th><th>MCP</th><th>Skills</th></tr></thead><tbody id="tasks"></tbody></table></div>
-    <p class="method">Data is a published snapshot. Save and close <strong>weekly-poc-status/master-project-plan.xlsx</strong>, run <strong>Refresh portal.cmd</strong> in the local <strong>weekly-poc-status/src</strong> folder, then reload your local preview. The refresh updates both portal and resource snapshots; review, commit and push them to update GitHub Pages. Planned elapsed days are plan end minus plan start in calendar days, including weekends; same-day dates yield zero. This is not resource effort. Only <strong>Prod Assignee</strong> drives assignee filters and resource allocation; POC Assignee is informational. For PDF export, choose <strong>Save as PDF</strong> and turn off <strong>Headers and footers</strong> in the browser's print settings to omit browser-added file URLs; report page numbers are included. The refresh reads the workbook locally using Excel; it does not modify or upload it. New project sheets need TYPE, DETAILS, DEV STATUS, PROGRESS, PLAN START, PLAN END, PLANNED ELAPSED DAYS, ACTUAL START, ACTUAL END, own_tool, MCP, skills, Prod Assignee, POC Assignee and Efforts; CATEGORY, SCOPE or TYPE2 supplies an optional category. Name incomplete project sheets ending in “Tasks” so refresh can report missing columns. Tasks entered below the table are included; TYPE must be Production and planned dates valid for chart progress.</p>
+    <p class="method">Data is a published snapshot. Save and close <strong>weekly-poc-status/master-project-plan.xlsx</strong> and <strong>weekly-poc-status/structure-progress.xlsx</strong>, run <strong>Refresh portal.cmd</strong> in the local <strong>weekly-poc-status/src</strong> folder, then reload your local preview. The refresh updates the portal, resource and structure snapshots; review, commit and push them to update GitHub Pages. Planned elapsed days are plan end minus plan start in calendar days, including weekends; same-day dates yield zero. This is not resource effort. Only <strong>Prod Assignee</strong> drives assignee filters and resource allocation; POC Assignee is informational. For PDF export, choose <strong>Save as PDF</strong> and turn off <strong>Headers and footers</strong> in the browser's print settings to omit browser-added file URLs; report page numbers are included. The refresh reads the workbooks locally using Excel; it does not modify or upload them. New project sheets need TYPE, DETAILS, DEV STATUS, PROGRESS, PLAN START, PLAN END, PLANNED ELAPSED DAYS, ACTUAL START, ACTUAL END, own_tool, MCP, skills, Prod Assignee, POC Assignee and Efforts; CATEGORY, SCOPE or TYPE2 supplies an optional category. Name incomplete project sheets ending in “Tasks” so refresh can report missing columns. Tasks entered below the table are included; TYPE must be Production and planned dates valid for chart progress.</p>
+  </section>
+  <section class="section card" id="structure-section" hidden>
+    <h2>Structure progress</h2>
+    <p class="muted">Latest structure workbook · Completion is DONE divided by all task rows, including blank statuses. Independent of the task filters above.</p>
+    <div class="alert" id="structure-error" role="alert" hidden></div>
+    <div class="structure-cards" id="structure-cards"></div>
+    <div class="table-wrap" id="structure-table-wrap" hidden><table class="structure-table"><thead id="structure-head"></thead><tbody id="structure-rows"></tbody></table></div>
   </section>
 </main>
 <div class="print-report" id="print-report"></div>
 <script src="portal-data.js"></script>
 <script src="retro/index.js"></script>
+<script src="structure-data.js"></script>
 <script>
 (async () => {
   let data = window.PORTAL_DATA;
@@ -331,8 +347,8 @@
   }
   const completionWeek = task => weekForDate(date(task.fields['PLAN END']));
   const status = (t) => t.fields['DEV STATUS'] || 'Unspecified';
-  const statusClasses = new Map([['sme_check','status-sme-check'],['in progress','status-in-progress'],['done','status-done']]);
-  const statusClass = value => statusClasses.get(String(value).trim().toLowerCase()) || '';
+  const statusClasses = new Map([['sme check','status-sme-check'],['in progress','status-in-progress'],['done','status-done']]);
+  const statusClass = value => statusClasses.get(String(value).trim().toLowerCase().replace(/[\s_]+/g,' ')) || '';
   const assignee = t => String(t.fields['PROD ASSIGNEE'] || '').trim() || 'Unassigned';
   const filterKey = value => String(value).trim().toLowerCase();
   const tasksForSelection = () => data.tasks.filter(t => t.solution === $('solution').value && ($('category').value === '__all__' || category(t) === $('category').value));
@@ -659,6 +675,31 @@
     };
     $('tasks').innerHTML=sorted.map(({week,tasks})=>`<tr class="week-group" data-week="${escape(week.key)}"><td colspan="13">Planned completion · ${escape(week.label)} · ${tasks.length} task${tasks.length===1?'':'s'}</td></tr>`+tasks.map(taskRow).join('')).join('') || '<tr><td class="empty" colspan="13">No tasks match the selected filters. Clear task filters to see all tasks in this selection.</td></tr>';
   }
+  function renderStructureProgress() {
+    if (checkpointDate) return;
+    $('structure-section').hidden = false;
+    const snapshot = window.STRUCTURE_PROGRESS;
+    if (!snapshot || !Array.isArray(snapshot.structures) || !snapshot.structures.length ||
+        snapshot.structures.some(name => typeof name !== 'string' || !name.trim()) ||
+        !Array.isArray(snapshot.rows) || snapshot.rows.some(row => !row || typeof row.contribution !== 'boolean' ||
+          !Array.isArray(row.cells) || row.cells.length !== snapshot.structures.length + 2) ||
+        !snapshot.rows.some(row => !row.contribution)) {
+      $('structure-error').textContent = 'Structure progress data is missing or invalid. Run Refresh portal.cmd and deploy the updated snapshot.';
+      $('structure-error').hidden = false;
+      return;
+    }
+    const taskRows = snapshot.rows.filter(row => !row.contribution);
+    $('structure-cards').innerHTML = snapshot.structures.map((name,index) => {
+      const done = taskRows.filter(row => String(row.cells[index+2] ?? '').trim().toLowerCase() === 'done').length;
+      return `<div class="structure-card"><strong>${escape(name)}</strong><b>${pct(done/taskRows.length)}</b><span class="muted">${done} / ${taskRows.length} done</span></div>`;
+    }).join('');
+    $('structure-head').innerHTML = `<tr>${['Tasks','Stage',...snapshot.structures].map(name => `<th scope="col">${escape(name)}</th>`).join('')}</tr>`;
+    $('structure-rows').innerHTML = snapshot.rows.map(row => `<tr>${row.cells.map((value,index) => {
+      const text = value === null || value === '' ? '—' : row.contribution && index >= 2 && typeof value === 'number' ? pct(value) : value;
+      return `<td>${!row.contribution && index >= 2 ? `<span class="task-status ${statusClass(text)}">${escape(text)}</span>` : escape(text)}</td>`;
+    }).join('')}</tr>`).join('');
+    $('structure-table-wrap').hidden = false;
+  }
   $('solution').addEventListener('change',()=>{setCategories();syncTaskFilters();render();});
   $('category').addEventListener('change',()=>{syncTaskFilters();render();});
   for (const filter of taskFilters) $(filter.id).addEventListener('change',()=>renderTaskTable());
@@ -687,7 +728,7 @@
   window.addEventListener('afterprint',restorePrintTitle);
   let resizeFrame;
   window.addEventListener('resize',()=>{cancelAnimationFrame(resizeFrame);resizeFrame=requestAnimationFrame(render);});
-  renderHeader(); setCategories(); syncTaskFilters(); render();
+  renderHeader(); setCategories(); syncTaskFilters(); render(); renderStructureProgress();
 })();
 </script>
 </body>

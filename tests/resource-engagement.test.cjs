@@ -132,10 +132,66 @@ test('progress status styling is case-insensitive and leaves other statuses neut
   assert.ok(start >= 0 && end > start);
   const statusClass = new Function(`${html.slice(start, end)}; return statusClass;`)();
   assert.equal(statusClass(' SME_CHECK '), 'status-sme-check');
+  assert.equal(statusClass('SME CHECK'), 'status-sme-check');
   assert.equal(statusClass('In Progress'), 'status-in-progress');
   assert.equal(statusClass('done'), 'status-done');
   assert.equal(statusClass('Not Started'), '');
   assert.equal(statusClass('constructor'), '');
+});
+test('structure progress counts all task rows, escapes cells and hides historical data', () => {
+  const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
+  const start = html.indexOf('  function renderStructureProgress() {');
+  const end = html.indexOf("  $('solution').addEventListener", start);
+  assert.ok(start >= 0 && end > start);
+  const render = new Function('window', '$', 'checkpointDate', `
+    const escape = value => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    const pct = value => (value * 100).toFixed(1) + '%';
+    const statusClass = () => '';
+    ${html.slice(start, end)}
+    renderStructureProgress();
+  `);
+  const snapshot = { structures: ['Frame <A>', 'Other'], rows: [
+    { contribution: true, cells: ['Contribution', null, 0.1, 0.9] },
+    { contribution: false, cells: ['First <task>', 'Stage', ' DONE ', null] },
+    { contribution: false, cells: ['Second', 'Stage', '', 'In Progress'] }
+  ] };
+  function run(data, date = '') {
+    const elements = new Map();
+    const element = id => {
+      if (!elements.has(id)) elements.set(id, { hidden: true, textContent: '', innerHTML: '' });
+      return elements.get(id);
+    };
+    render({ STRUCTURE_PROGRESS: data }, element, date);
+    return element;
+  }
+  const element = run(snapshot);
+  assert.equal(element('structure-section').hidden, false);
+  assert.match(element('structure-cards').innerHTML, /Frame &lt;A>/);
+  assert.match(element('structure-cards').innerHTML, /50\.0%/);
+  assert.match(element('structure-cards').innerHTML, /0\.0%/);
+  assert.match(element('structure-rows').innerHTML, /10\.0%/);
+  assert.match(element('structure-rows').innerHTML, /First &lt;task>/);
+  assert.equal(element('structure-table-wrap').hidden, false);
+  assert.equal(run(snapshot, '2026-12-11')('structure-section').hidden, true);
+  const invalid = run({ structures: ['Frame'], rows: [{ contribution: false, cells: [] }] });
+  assert.equal(invalid('structure-error').hidden, false);
+  assert.equal(invalid('structure-table-wrap').hidden, true);
+});
+test('published structure snapshot has a complete table with matching column counts', () => {
+  const source = fs.readFileSync(path.join(sourceDirectory, 'structure-data.js'), 'utf8');
+  const match = source.match(/^\s*window\.STRUCTURE_PROGRESS\s*=\s*([\s\S]*?)\s*;\s*$/);
+  assert.ok(match, 'Expected a structure data JSON assignment');
+  const data = JSON.parse(match[1]);
+  assert.ok(Array.isArray(data.structures) && data.structures.length > 0);
+  assert.equal(new Set(data.structures.map(name => name.trim().toLowerCase())).size, data.structures.length);
+  assert.ok(data.structures.every(name => typeof name === 'string' && name.trim()));
+  assert.ok(Array.isArray(data.rows) && data.rows.some(row => !row.contribution));
+  for (const row of data.rows) {
+    assert.equal(typeof row.contribution, 'boolean');
+    assert.equal(row.cells.length, data.structures.length + 2);
+    assert.ok(typeof row.cells[0] === 'string' && row.cells[0].trim());
+    assert.ok(row.cells.every(cell => cell === null || ['string', 'number', 'boolean'].includes(typeof cell)));
+  }
 });
 test('range validation, year boundary and weekend-only tasks', () => {
   assert.throws(() => M.aggregate([], M.date('2026-12-14'), M.date('2026-12-07'), 5));
