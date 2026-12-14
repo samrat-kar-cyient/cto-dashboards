@@ -110,7 +110,7 @@ test('progress portal recognizes Saturday-only explicit-hours SOL2 plans', () =>
 });
 test('progress task rows show elapsed calendar days, including zero and missing values', () => {
   const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
-  const start = html.indexOf('    const taskRow=t=>{');
+  const start = html.indexOf('    const taskRow=(t,subtasks=[])=>{');
   const end = html.indexOf("    $('tasks').innerHTML=", start);
   assert.ok(start >= 0 && end > start);
   const render = new Function(`
@@ -128,6 +128,52 @@ test('progress task rows show elapsed calendar days, including zero and missing 
     assert.equal(cells.length, 13);
   }
 });
+test('detailed tasks nest subtasks under their unfiltered sheet parent and retain subtask filtering', () => {
+  const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
+  const start = html.indexOf('  function renderTaskTable(');
+  const end = html.indexOf('  function renderStructureProgress()', start);
+  assert.ok(start >= 0 && end > start);
+  const elements = Object.fromEntries(['search', 'completion-week', 'task-count', 'tasks', 'orphan-subtasks', 'orphan-subtask-list'].map(id => [id, { value: '__all__', innerHTML: '', textContent: '', hidden: false }]));
+  elements.search.value = '';
+  const tasks = [
+    { ...task({ DETAILS: 'Parent', 'PLAN END': 'week-a' }), sheet: 'A', row: 2 },
+    { ...task({ TYPE: 'Subtask', DETAILS: 'Child <one>', 'PLAN END': 'week-b' }), sheet: 'A', row: 3 },
+    { ...task({ TYPE: 'Subtask', DETAILS: 'Child two', 'PLAN END': 'week-a' }), sheet: 'A', row: 4 },
+    { ...task({ TYPE: 'Subtask', DETAILS: 'Orphan' }), sheet: 'B', row: 2 },
+    { ...task({ DETAILS: 'Other parent' }), sheet: 'B', row: 3 },
+    { ...task({ TYPE: 'Subtask', DETAILS: 'Other child' }), sheet: 'B', row: 4 }
+  ];
+  const render = new Function('data', '$', `
+    const taskFilters = [];
+    const escape = value => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    const isSubtask = t => String(t.fields.TYPE).toLowerCase() === 'subtask';
+    const completionWeek = t => ({key:t.fields['PLAN END'], label:t.fields['PLAN END'], start:null});
+    const schedule = () => true, isProduction = () => true;
+    const category = t => t.category, status = () => 'Status', statusClass = () => '', pct = String;
+    const date = () => null, fmt = () => '', assignee = () => 'Assignee';
+    ${html.slice(start, end)}
+    return renderTaskTable;
+  `)({ tasks }, id => elements[id]);
+  render(tasks);
+  assert.equal((elements.tasks.innerHTML.match(/<tr>/g) || []).length, 2);
+  assert.match(elements.tasks.innerHTML, /<details><summary>More details · row 2 · 2 subtasks<\/summary>[\s\S]*Child &lt;one>/);
+  assert.ok(elements.tasks.innerHTML.indexOf('Child two') < elements.tasks.innerHTML.indexOf('Other parent'));
+  assert.equal(elements['orphan-subtasks'].hidden, false);
+  assert.match(elements['orphan-subtask-list'].innerHTML, /Orphan/);
+
+  elements.search.value = 'child <one>';
+  render(tasks);
+  assert.match(elements.tasks.innerHTML, /Parent/);
+  assert.match(elements.tasks.innerHTML, /Child &lt;one>/);
+  assert.doesNotMatch(elements.tasks.innerHTML, /Child two|Other parent/);
+  assert.equal(elements['orphan-subtasks'].hidden, true);
+
+  elements.search.value = '';
+  elements['completion-week'].value = 'week-a';
+  render(tasks);
+  assert.match(elements.tasks.innerHTML, /Child &lt;one>/);
+  assert.match(elements.tasks.innerHTML, /2 subtasks/);
+});
 test('progress status styling is case-insensitive and leaves other statuses neutral', () => {
   const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
   const start = html.indexOf('  const statusClasses =');
@@ -143,7 +189,7 @@ test('progress status styling is case-insensitive and leaves other statuses neut
 });
 test('structure progress counts all task rows, escapes cells and hides historical data', () => {
   const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
-  assert.match(html, /<tbody id="tasks"><\/tbody><\/table><\/div>\s*<\/section>\s*<section[^>]*id="structure-section"/);
+  assert.match(html, /<tbody id="tasks"><\/tbody><\/table><\/div>\s*<details id="orphan-subtasks"[^>]*>[\s\S]*?<\/details>\s*<\/section>\s*<section[^>]*id="structure-section"/);
   const start = html.indexOf('  function renderStructureProgress() {');
   const end = html.indexOf("  $('solution').addEventListener", start);
   assert.ok(start >= 0 && end > start);

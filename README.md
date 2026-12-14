@@ -127,6 +127,12 @@ values were moved to `Prod Assignee`. Their `COMPLEXITY` columns were renamed to
 The new fields are shown in the task tables and included in generated snapshots;
 review them before public deployment.
 
+In the progress portal's detailed task table, subtasks belong to the preceding
+non-subtask on the same workbook sheet and appear inside its More details
+section. A matching subtask brings its parent into view; when the parent matches,
+all its subtasks in the selected project and category are available in its
+details. Tasks are grouped by the parent's planned completion week.
+
 The separate `resource-engagement.html` page (also published at the site root) does not change progress
 calculations or the all-project PDF report. It discovers projects from the snapshot
 and provides project, category, production assignee, allocated resource, status and
