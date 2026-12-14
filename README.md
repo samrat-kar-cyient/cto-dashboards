@@ -119,9 +119,10 @@ non-numeric dates yield blank, and reversed dates yield a negative value.
 The progress portal shows this column; it is elapsed time, not resource effort,
 and does not change resource allocation calculations.
 
-Both dashboards use **only `Prod Assignee`** for assignee filters and resource
-allocation. Blank production assignments remain Unassigned/TBD, even if a POC
-assignee exists. `POC Assignee` is informational. Existing SOL3/SOL4 `ASSIGNEE`
+Both dashboards use **only `Prod Assignee`** for production assignee filters and
+resource allocation. Blank production assignments remain Unassigned/TBD, even if
+a POC assignee exists. The detailed task table also has a separate `POC Assignee`
+filter; it does not change resource allocation. Existing SOL3/SOL4 `ASSIGNEE`
 values were moved to `Prod Assignee`. Their `COMPLEXITY` columns were renamed to
 `Efforts`, retaining their L/M/H values and the original working-day formula.
 The new fields are shown in the task tables and included in generated snapshots;

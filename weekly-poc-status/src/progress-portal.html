@@ -188,6 +188,7 @@
     <div class="task-filters">
       <div><label for="task-status">Status</label><select id="task-status"></select></div>
       <div><label for="task-assignee">Production assignee</label><select id="task-assignee"></select></div>
+      <div><label for="task-poc-assignee">POC assignee</label><select id="task-poc-assignee"></select></div>
       <div><label for="task-category">Category</label><select id="task-category"></select></div>
       <div><label for="completion-week">Planned completion week</label><select id="completion-week"></select></div>
       <div><label for="search">Search tasks</label><input id="search" type="search" placeholder="Search task or notes"></div>
@@ -351,6 +352,7 @@
   const statusClasses = new Map([['sme check','status-sme-check'],['in progress','status-in-progress'],['done','status-done']]);
   const statusClass = value => statusClasses.get(String(value).trim().toLowerCase().replace(/[\s_]+/g,' ')) || '';
   const assignee = t => String(t.fields['PROD ASSIGNEE'] || '').trim() || 'Unassigned';
+  const pocAssignee = t => String(t.fields['POC ASSIGNEE'] || '').trim() || 'Unassigned';
   const filterKey = value => String(value).trim().toLowerCase();
   const tasksForSelection = () => data.tasks.filter(t => t.solution === $('solution').value && ($('category').value === '__all__' || category(t) === $('category').value));
   const projects = Array.isArray(data.projects) ? data.projects : [...new Set(data.tasks.map(t=>t.solution))].map(id=>({id,label:id,categoryLabel:({SOL2:'Structure',SOL3:'Level',SOL4:'2D / 3D'})[id] || 'Category'}));
@@ -448,6 +450,7 @@
   const taskFilters = [
     {id:'task-status', all:'All statuses', value:status},
     {id:'task-assignee', all:'All assignees', value:assignee},
+    {id:'task-poc-assignee', all:'All POC assignees', value:pocAssignee},
     {id:'task-category', all:'All categories', value:category}
   ];
   function syncTaskFilters() {

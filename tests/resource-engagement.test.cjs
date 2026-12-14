@@ -174,6 +174,51 @@ test('detailed tasks nest subtasks under their unfiltered sheet parent and retai
   assert.match(elements.tasks.innerHTML, /Child &lt;one>/);
   assert.match(elements.tasks.innerHTML, /2 subtasks/);
 });
+test('POC assignee filter lists scoped values and finds tasks or subtasks independently of production assignee', () => {
+  const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
+  const filtersStart = html.indexOf('  const taskFilters = [');
+  const filtersEnd = html.indexOf('  function syncCompletionWeeks(', filtersStart);
+  const assigneeStart = html.indexOf('  const assignee =');
+  const assigneeEnd = html.indexOf('  const tasksForSelection =', assigneeStart);
+  const renderStart = html.indexOf('  function renderTaskTable(');
+  const renderEnd = html.indexOf('  function renderStructureProgress()', renderStart);
+  assert.ok(filtersStart >= 0 && filtersEnd > filtersStart && assigneeStart >= 0 && assigneeEnd > assigneeStart && renderStart >= 0 && renderEnd > renderStart);
+  const ids = ['task-status', 'task-assignee', 'task-poc-assignee', 'task-category', 'search', 'completion-week', 'task-count', 'tasks', 'orphan-subtasks', 'orphan-subtask-list'];
+  const elements = Object.fromEntries(ids.map(id => [id, { value: '__all__', innerHTML: '', textContent: '', hidden: false }]));
+  elements.search.value = '';
+  const tasks = [
+    { ...task({ DETAILS: 'Parent', 'PROD ASSIGNEE': 'Production', 'POC ASSIGNEE': ' Alice ' }), sheet: 'A', row: 2 },
+    { ...task({ TYPE: 'Subtask', DETAILS: 'Matching child', 'POC ASSIGNEE': 'BOB' }), sheet: 'A', row: 3 },
+    { ...task({ DETAILS: 'Unassigned parent', 'POC ASSIGNEE': null }), sheet: 'A', row: 4 }
+  ];
+  const api = new Function('data', '$', `
+    const escape = value => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    const isSubtask = t => String(t.fields.TYPE).toLowerCase() === 'subtask';
+    const completionWeek = () => ({key:'week', label:'Week', start:null});
+    const schedule = () => true, isProduction = () => true;
+    const category = t => t.category, status = t => t.fields['DEV STATUS'], statusClass = () => '', pct = String;
+    const date = () => null, fmt = () => '';
+    ${html.slice(assigneeStart, assigneeEnd)}
+    const tasksForSelection = () => data.tasks;
+    const syncCompletionWeeks = () => {};
+    ${html.slice(filtersStart, filtersEnd)}
+    ${html.slice(renderStart, renderEnd)}
+    return {syncTaskFilters, renderTaskTable};
+  `)({ tasks }, id => elements[id]);
+  api.syncTaskFilters();
+  assert.match(elements['task-poc-assignee'].innerHTML, /value="alice">Alice/);
+  assert.match(elements['task-poc-assignee'].innerHTML, /value="bob">BOB/);
+  assert.match(elements['task-poc-assignee'].innerHTML, /value="unassigned">Unassigned/);
+  elements['task-poc-assignee'].value = 'bob';
+  api.renderTaskTable();
+  assert.match(elements.tasks.innerHTML, /Parent/);
+  assert.match(elements.tasks.innerHTML, /Matching child/);
+  assert.doesNotMatch(elements.tasks.innerHTML, /Unassigned parent/);
+  elements['task-poc-assignee'].value = 'unassigned';
+  api.renderTaskTable();
+  assert.match(elements.tasks.innerHTML, /Unassigned parent/);
+  assert.doesNotMatch(elements.tasks.innerHTML, /Matching child/);
+});
 test('progress status styling is case-insensitive and leaves other statuses neutral', () => {
   const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
   const start = html.indexOf('  const statusClasses =');
