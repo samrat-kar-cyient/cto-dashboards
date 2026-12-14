@@ -1,6 +1,2 @@
 # Local workbook inputs are not public assets.
-*.xlsx
-*.xlsm
-*.xls
-*.xlsb
 _site/
