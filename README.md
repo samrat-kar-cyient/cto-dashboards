@@ -184,3 +184,5 @@ from tasks. Optional `milestones` is an array of objects with `solution`, `id`,
 `date` (YYYY-MM-DD), `scope`, and `categories` (an array of lowercase category
 names or `null`). To convert a local JavaScript snapshot into JSON, remove its
 `window.PORTAL_DATA = ` prefix and trailing semicolon.
+
+This is a generic dashboard server where all CTO org dashboards can be hosted.
