@@ -155,6 +155,21 @@ test('SOL3 saved production tasks have valid planned schedules', () => {
     assert.ok(schedule(task), `${task.sheet} row ${task.row}: ${task.fields.DETAILS} has an invalid planned schedule`);
   }
 });
+test('SOL3 reported progress has consistent actual dates', () => {
+  const data = JSON.parse(fs.readFileSync(path.join(sourceDirectory, 'portal-data.js'), 'utf8')
+    .match(/^window\.PORTAL_DATA = ([\s\S]*);\s*$/)[1]);
+  const asOf = data.refreshedAt.slice(0, 10);
+  const production = data.tasks.filter(t => t.solution === 'SOL3' && t.fields.TYPE.trim().toLowerCase() === 'production');
+  assert.ok(production.length);
+  for (const task of production) {
+    const start = task.fields['ACTUAL START'], end = task.fields['ACTUAL END'];
+    const label = `${task.sheet} row ${task.row}: ${task.fields.DETAILS}`;
+    if (start && end) assert.ok(end >= start, `${label} finishes before its actual start`);
+    if (start && (Number(task.fields.PROGRESS) > 0 || task.fields.STATUS.trim().toLowerCase() === 'done')) {
+      assert.ok(start <= asOf, `${label} reports progress before its actual start`);
+    }
+  }
+});
 test('progress task rows show elapsed calendar days, including zero and missing values', () => {
   const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
   const start = html.indexOf('    const taskRow=(t,subtasks=[])=>{');
