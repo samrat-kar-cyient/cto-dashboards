@@ -142,6 +142,19 @@ test('SOL2 saved plan retains all structures and phased completion milestones', 
   assert.ok(mean(tasks, '2027-02-28') < 1);
   assert.equal(mean(tasks, '2027-03-31'), 1);
 });
+test('SOL3 saved production tasks have valid planned schedules', () => {
+  const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
+  const start = html.indexOf('  const date = value =>');
+  const end = html.indexOf('  const friday =', start);
+  const { schedule } = new Function(`${html.slice(start, end)}; return { schedule };`)();
+  const data = JSON.parse(fs.readFileSync(path.join(sourceDirectory, 'portal-data.js'), 'utf8')
+    .match(/^window\.PORTAL_DATA = ([\s\S]*);\s*$/)[1]);
+  const production = data.tasks.filter(t => t.solution === 'SOL3' && t.fields.TYPE.trim().toLowerCase() === 'production');
+  assert.ok(production.length);
+  for (const task of production) {
+    assert.ok(schedule(task), `${task.sheet} row ${task.row}: ${task.fields.DETAILS} has an invalid planned schedule`);
+  }
+});
 test('progress task rows show elapsed calendar days, including zero and missing values', () => {
   const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
   const start = html.indexOf('    const taskRow=(t,subtasks=[])=>{');
