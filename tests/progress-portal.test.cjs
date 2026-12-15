@@ -11,7 +11,7 @@ const task = (fields = {}, solution = 'SOL2') => ({
   solution, category: 'Frame',
   fields: { TYPE: 'Production', DETAILS: 'Test task', 'PROD ASSIGNEE': 'A', STATUS: 'In Progress', 'PLAN START': '2026-12-07', 'PLAN END': '2026-12-18', ...fields }
 });
-test('snapshot publishing commits only generated data and pushes to upstream', { skip: process.platform !== 'win32' }, t => {
+test('publishing commits the approved master workbook and snapshots without unrelated files', { skip: process.platform !== 'win32' }, t => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'portal-publish-'));
   t.after(() => fs.rmSync(base, { recursive: true, force: true }));
   const repository = path.join(base, 'repo');
@@ -35,7 +35,8 @@ test('snapshot publishing commits only generated data and pushes to upstream', {
   git('push', '-u', 'origin', 'main');
   fs.writeFileSync(path.join(src, 'portal-data.js'), 'updated');
   fs.writeFileSync(path.join(repository, 'unrelated.txt'), 'unrelated update');
-  fs.writeFileSync(path.join(repository, 'weekly-poc-status', 'master-project-plan.xlsx'), 'private input');
+  fs.writeFileSync(path.join(repository, 'weekly-poc-status', 'master-project-plan.xlsx'), 'approved master workbook');
+  fs.writeFileSync(path.join(repository, 'weekly-poc-status', 'structure-progress.xlsx'), 'local-only input');
   git('add', 'unrelated.txt');
   const script = path.join(base, 'publish-test.ps1');
   fs.writeFileSync(script, `
@@ -54,12 +55,18 @@ Publish-PortalSnapshots
     '-Source', path.join(sourceDirectory, 'refresh-portal.ps1'), '-Directory', src], { stdio: 'pipe' });
   publish();
   assert.equal(git('log', '-1', '--format=%s'), 'data refresh');
-  assert.equal(git('show', '--format=', '--name-only', 'HEAD'), 'weekly-poc-status/src/portal-data.js');
+  assert.deepEqual(git('show', '--format=', '--name-only', 'HEAD').split('\n'), [
+    'weekly-poc-status/master-project-plan.xlsx', 'weekly-poc-status/src/portal-data.js'
+  ]);
   assert.equal(git('diff', '--cached', '--name-only'), 'unrelated.txt');
   assert.equal(git('rev-parse', 'HEAD'), git('rev-parse', 'origin/main'));
   const head = git('rev-parse', 'HEAD');
   publish();
   assert.equal(git('rev-parse', 'HEAD'), head, 'No-op publishing must not create an empty commit');
+  fs.writeFileSync(path.join(repository, 'weekly-poc-status', 'master-project-plan.xlsx'), 'updated approved master workbook');
+  publish();
+  assert.equal(git('show', '--format=', '--name-only', 'HEAD'), 'weekly-poc-status/master-project-plan.xlsx');
+  assert.equal(git('rev-parse', 'HEAD'), git('rev-parse', 'origin/main'));
   git('remote', 'set-url', 'origin', path.join(base, 'missing.git'));
   assert.throws(publish, /Git push failed/);
 });
@@ -100,6 +107,40 @@ test('renamed and historical statuses produce identical progress without changin
     assert.equal(JSON.stringify([current, historical]), before);
   }
   assert.equal(taskStatus(task({ STATUS: '', 'DEV STATUS': 'Done' })), '');
+});
+test('SOL2 saved plan retains all structures and phased completion milestones', () => {
+  const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
+  const start = html.indexOf('  const date = value =>');
+  const end = html.indexOf('  const friday =', start);
+  const { date, schedule, planned } = new Function(`${html.slice(start, end)}; return { date, schedule, planned };`)();
+  const read = (file, variable) => JSON.parse(fs.readFileSync(path.join(sourceDirectory, file), 'utf8')
+    .match(new RegExp(`^window\\.${variable} = ([\\s\\S]*);\\s*$`))[1]);
+  const data = read('portal-data.js', 'PORTAL_DATA');
+  const structures = read('structure-data.js', 'STRUCTURE_PROGRESS').structures;
+  const tasks = data.tasks.filter(t => t.solution === 'SOL2' && t.fields.TYPE.trim().toLowerCase() === 'production');
+  const mean = (selection, asOf) => selection.reduce((sum, task) => sum + planned(task, date(asOf)), 0) / selection.length;
+  for (const structure of [...structures, 'E2E & Packaging']) {
+    const key = structure.trim().toLowerCase();
+    const selected = tasks.filter(t => t.category.trim().toLowerCase() === key);
+    assert.ok(selected.length && selected.every(t => schedule(t)), `Missing or invalid plan for ${structure}`);
+    const target = key === 'radiator' ? '2027-01-30' : ['stack', 'egm'].includes(key) ? '2027-02-28' : '2027-03-31';
+    const earlier = key === 'radiator' ? '2027-01-01' : ['stack', 'egm'].includes(key) ? '2027-01-31' : '2027-02-28';
+    assert.ok(mean(selected, earlier) < 1, `${structure} reaches completion too early`);
+    assert.equal(mean(selected, target), 1, `${structure} must reach its approved milestone`);
+    assert.equal(selected.map(t => t.fields['PLAN END']).sort().at(-1), target);
+    let previous = -1;
+    let increases = 0;
+    for (let point = date(earlier); point <= date(target); point.setDate(point.getDate() + 1)) {
+      const value = selected.reduce((sum, task) => sum + planned(task, point), 0) / selected.length;
+      assert.ok(value >= previous, `${structure} planned progress decreases`);
+      if (previous >= 0 && value > previous) increases++;
+      previous = value;
+    }
+    assert.ok(increases >= 3, `${structure} needs a gradual ramp`);
+  }
+  assert.ok(mean(tasks, '2027-01-01') < 1);
+  assert.ok(mean(tasks, '2027-02-28') < 1);
+  assert.equal(mean(tasks, '2027-03-31'), 1);
 });
 test('progress task rows show elapsed calendar days, including zero and missing values', () => {
   const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');

@@ -32,23 +32,23 @@ function Write-RefreshStep([string]$message, [int]$percent = -1) {
 
 function Publish-PortalSnapshots {
     $repository = Split-Path -Parent (Split-Path -Parent $directory)
-    $paths = @('weekly-poc-status/src/portal-data.js', 'weekly-poc-status/src/structure-data.js', 'weekly-poc-status/src/retro')
+    $paths = @('weekly-poc-status/master-project-plan.xlsx', 'weekly-poc-status/src/portal-data.js', 'weekly-poc-status/src/structure-data.js', 'weekly-poc-status/src/retro')
     $git = (Get-Command git -CommandType Application -ErrorAction Stop).Source
     & $git -C $repository rev-parse --show-toplevel | Out-Host
     if ($LASTEXITCODE -ne 0) { throw 'Cannot publish: refresh directory is not a Git repository.' }
     & $git -C $repository rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' | Out-Host
     if ($LASTEXITCODE -ne 0) { throw 'Cannot publish: current branch needs a configured upstream.' }
-    Write-RefreshStep 'Staging generated portal snapshots.' 96
+    Write-RefreshStep 'Staging master workbook and generated portal snapshots.' 96
     & $git -C $repository add -- $paths
     if ($LASTEXITCODE -ne 0) { throw 'Git staging failed. Snapshots have not been committed or pushed.' }
     & $git -C $repository diff --cached --quiet -- $paths
     $diffExit = $LASTEXITCODE
     if ($diffExit -eq 1) {
-        Write-RefreshStep 'Committing generated snapshots: data refresh' 97
+        Write-RefreshStep 'Committing master workbook and generated snapshots: data refresh' 97
         & $git -C $repository commit --only -m 'data refresh' -m 'Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>' -- $paths | Out-Host
         if ($LASTEXITCODE -ne 0) { throw 'Git commit failed. Snapshots have not been pushed.' }
     } elseif ($diffExit -eq 0) {
-        Write-RefreshStep 'No snapshot changes to commit.'
+        Write-RefreshStep 'No workbook or snapshot changes to commit.'
     } else {
         throw 'Git snapshot diff failed. Snapshots have not been pushed.'
     }

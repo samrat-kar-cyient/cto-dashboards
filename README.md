@@ -44,14 +44,15 @@ The snapshots are generated and validated before replacing existing files. The H
 pages load these snapshots; they do not need to be rewritten after each refresh.
 Open `weekly-poc-status/src/index.html` for a local preview.
 After successful generation and cleanup, refresh automatically commits changes
-to `weekly-poc-status/src/portal-data.js`, `weekly-poc-status/src/structure-data.js`
+to the approved `weekly-poc-status/master-project-plan.xlsx`,
+`weekly-poc-status/src/portal-data.js`, `weekly-poc-status/src/structure-data.js`
 and `weekly-poc-status/src/retro` with subject `data refresh`, then runs `git push`
-to the current branch's configured upstream. Unrelated staged changes, workbooks
-and temporary files are not included in the commit. Git must be installed with
+to the current branch's configured upstream. Unrelated staged changes, other
+workbooks and temporary files are not included in the commit. Git must be installed with
 commit identity, upstream and push authentication configured. Git failures stop
 refresh with an explicit error; a failed push leaves the commit local. No pull,
 force-push or branch switching is performed. Existing unpushed commits on the
-current branch are also pushed. If snapshots are unchanged, no empty commit is
+current branch are also pushed. If the workbook and snapshots are unchanged, no empty commit is
 created, but push is still attempted to retry earlier local commits.
 
 Review workbook data for public release **before** running the command.
@@ -60,8 +61,9 @@ For local generation without committing or pushing, run
 from the repository root. Tests use this option and a separate local Git remote.
 Confirm the **Deploy dashboard**
 run succeeds before checking the public page. Local changes alone do not update
-the site. Workbook inputs must stay local and are ignored by Git.
-Never use `git add -f` to override those exclusions. Refresh tools are versioned
+the site. The entire master workbook is approved for public release and is
+versioned in Git, but is not deployed to GitHub Pages. Other workbook inputs
+and backups remain local and must not be added to refresh commits. Refresh tools are versioned
 but run locally only; GitHub Actions never opens the workbook.
 
 For each task with a planned end on or before the current ISO week's Monday,
@@ -80,8 +82,8 @@ refresh scripts (`.cmd`, `.ps1`) and tests are not deployed.
 When introducing a new asset type, add it to the staging step
 and push paths. It deploys the repository snapshot, not local uncommitted files.
 
-Only publish data explicitly approved for every site visitor. Never commit a
-workbook, credentials, private paths, or confidential workbook-derived fields.
+Only publish data explicitly approved for every site visitor. Never commit
+unapproved workbooks, credentials, private paths, or confidential workbook-derived fields.
 Review every snapshot field, including task details, assignees, project names,
 dates, and metadata, before committing an updated snapshot.
 
@@ -148,8 +150,16 @@ New imports of legacy checkpoint workbooks normalize it to `STATUS` and omit
 the removed columns.
 
 Milestone markers are targets, not date overrides. Progress curves use the
-dates in the current saved master workbook, which was retained as the baseline
-for this cleanup. The earlier phased replan is not reapplied automatically.
+dates in the current saved master workbook. SOL2's approved phased dates have
+been restored: Radiator by 30 January 2027, Stack/EGM by 28 February, and other
+structures plus E2E/packaging by 31 March. The 11 structures without detailed
+tasks retain three March planning placeholders each. Current statuses,
+progress and actuals were preserved during restoration.
+
+Do not overwrite the master with an older copy after refreshing: the next
+refresh will publish that older schedule. The portal tests check SOL2's phased
+milestones and structure coverage to detect this regression before deployment.
+Refresh does not silently reapply dates or recreate removed tasks.
 
 ### Common columns
 
