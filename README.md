@@ -43,12 +43,22 @@ are disabled during refresh; worksheet formulas are retained and recalculated.
 The snapshots are generated and validated before replacing existing files. The HTML
 pages load these snapshots; they do not need to be rewritten after each refresh.
 Open `weekly-poc-status/src/index.html` for a local preview.
-Review all generated snapshots. Commit only the approved
-`weekly-poc-status/src/portal-data.js`,
-`weekly-poc-status/src/structure-data.js`
-and `weekly-poc-status/src/retro/*.js`
-(plus any intended portal changes), then push
-`main`. Confirm the **Deploy dashboard**
+After successful generation and cleanup, refresh automatically commits changes
+to `weekly-poc-status/src/portal-data.js`, `weekly-poc-status/src/structure-data.js`
+and `weekly-poc-status/src/retro` with subject `data refresh`, then runs `git push`
+to the current branch's configured upstream. Unrelated staged changes, workbooks
+and temporary files are not included in the commit. Git must be installed with
+commit identity, upstream and push authentication configured. Git failures stop
+refresh with an explicit error; a failed push leaves the commit local. No pull,
+force-push or branch switching is performed. Existing unpushed commits on the
+current branch are also pushed. If snapshots are unchanged, no empty commit is
+created, but push is still attempted to retry earlier local commits.
+
+Review workbook data for public release **before** running the command.
+For local generation without committing or pushing, run
+`powershell.exe -NoProfile -ExecutionPolicy Bypass -File "weekly-poc-status\src\refresh-portal.ps1" -SkipPublish`
+from the repository root. Tests use this option and a separate local Git remote.
+Confirm the **Deploy dashboard**
 run succeeds before checking the public page. Local changes alone do not update
 the site. Workbook inputs must stay local and are ignored by Git.
 Never use `git add -f` to override those exclusions. Refresh tools are versioned

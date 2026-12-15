@@ -4,11 +4,64 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const os = require('node:os');
 const { execFileSync } = require('node:child_process');
 const sourceDirectory = path.join(__dirname, '..', 'weekly-poc-status', 'src');
 const task = (fields = {}, solution = 'SOL2') => ({
   solution, category: 'Frame',
   fields: { TYPE: 'Production', DETAILS: 'Test task', 'PROD ASSIGNEE': 'A', STATUS: 'In Progress', 'PLAN START': '2026-12-07', 'PLAN END': '2026-12-18', ...fields }
+});
+test('snapshot publishing commits only generated data and pushes to upstream', { skip: process.platform !== 'win32' }, t => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'portal-publish-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const repository = path.join(base, 'repo');
+  const remote = path.join(base, 'remote.git');
+  fs.mkdirSync(repository);
+  const git = (...args) => execFileSync('git', ['-C', repository, ...args], { encoding: 'utf8', stdio: 'pipe' }).trim();
+  execFileSync('git', ['init', '--bare', remote], { stdio: 'pipe' });
+  git('init', '-b', 'main');
+  git('config', 'user.name', 'Portal test');
+  git('config', 'user.email', 'portal-test@example.invalid');
+  git('config', 'commit.gpgsign', 'false');
+  const src = path.join(repository, 'weekly-poc-status', 'src');
+  fs.mkdirSync(path.join(src, 'retro'), { recursive: true });
+  for (const file of ['portal-data.js', 'structure-data.js', 'retro/index.js']) {
+    fs.writeFileSync(path.join(src, file), 'initial');
+  }
+  fs.writeFileSync(path.join(repository, 'unrelated.txt'), 'initial');
+  git('add', '.');
+  git('commit', '-m', 'initial');
+  git('remote', 'add', 'origin', remote);
+  git('push', '-u', 'origin', 'main');
+  fs.writeFileSync(path.join(src, 'portal-data.js'), 'updated');
+  fs.writeFileSync(path.join(repository, 'unrelated.txt'), 'unrelated update');
+  fs.writeFileSync(path.join(repository, 'weekly-poc-status', 'master-project-plan.xlsx'), 'private input');
+  git('add', 'unrelated.txt');
+  const script = path.join(base, 'publish-test.ps1');
+  fs.writeFileSync(script, `
+param([string]$Source, [string]$Directory)
+$ErrorActionPreference = 'Stop'
+$directory = $Directory
+function Write-RefreshStep([string]$message, [int]$percent = -1) {}
+$tokens = $null; $errors = $null
+$ast = [System.Management.Automation.Language.Parser]::ParseFile($Source, [ref]$tokens, [ref]$errors)
+if ($errors.Count) { throw 'Refresh script syntax errors.' }
+$function = $ast.Find({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Publish-PortalSnapshots'}, $true)
+Invoke-Expression $function.Extent.Text
+Publish-PortalSnapshots
+`);
+  const publish = () => execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script,
+    '-Source', path.join(sourceDirectory, 'refresh-portal.ps1'), '-Directory', src], { stdio: 'pipe' });
+  publish();
+  assert.equal(git('log', '-1', '--format=%s'), 'data refresh');
+  assert.equal(git('show', '--format=', '--name-only', 'HEAD'), 'weekly-poc-status/src/portal-data.js');
+  assert.equal(git('diff', '--cached', '--name-only'), 'unrelated.txt');
+  assert.equal(git('rev-parse', 'HEAD'), git('rev-parse', 'origin/main'));
+  const head = git('rev-parse', 'HEAD');
+  publish();
+  assert.equal(git('rev-parse', 'HEAD'), head, 'No-op publishing must not create an empty commit');
+  git('remote', 'set-url', 'origin', path.join(base, 'missing.git'));
+  assert.throws(publish, /Git push failed/);
 });
 test('Excel refresh reschedules overdue tasks and preserves a backup', { skip: process.platform !== 'win32' }, () => {
   execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'refresh-reschedule.test.ps1')], { stdio: 'pipe' });

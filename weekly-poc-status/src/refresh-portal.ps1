@@ -1,3 +1,5 @@
+param([switch]$SkipPublish)
+
 $ErrorActionPreference = 'Stop'
 if ($PSVersionTable.PSVersion.Major -lt 6) {
     Import-Module "$PSHOME\Modules\Microsoft.PowerShell.Utility\Microsoft.PowerShell.Utility.psd1"
@@ -26,6 +28,34 @@ function Write-RefreshStep([string]$message, [int]$percent = -1) {
     $filled = [int][Math]::Floor($script:refreshPercent / 5)
     $bar = ('#' * $filled) + ('-' * (20 - $filled))
     Write-Host ("[{0:yyyy-MM-dd HH:mm:ss}] [{1:hh\:mm\:ss}] [{2}] {3,3}% {4}" -f (Get-Date), $refreshStopwatch.Elapsed, $bar, $script:refreshPercent, $message)
+}
+
+function Publish-PortalSnapshots {
+    $repository = Split-Path -Parent (Split-Path -Parent $directory)
+    $paths = @('weekly-poc-status/src/portal-data.js', 'weekly-poc-status/src/structure-data.js', 'weekly-poc-status/src/retro')
+    $git = (Get-Command git -CommandType Application -ErrorAction Stop).Source
+    & $git -C $repository rev-parse --show-toplevel | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot publish: refresh directory is not a Git repository.' }
+    & $git -C $repository rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot publish: current branch needs a configured upstream.' }
+    Write-RefreshStep 'Staging generated portal snapshots.' 96
+    & $git -C $repository add -- $paths
+    if ($LASTEXITCODE -ne 0) { throw 'Git staging failed. Snapshots have not been committed or pushed.' }
+    & $git -C $repository diff --cached --quiet -- $paths
+    $diffExit = $LASTEXITCODE
+    if ($diffExit -eq 1) {
+        Write-RefreshStep 'Committing generated snapshots: data refresh' 97
+        & $git -C $repository commit --only -m 'data refresh' -m 'Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>' -- $paths | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw 'Git commit failed. Snapshots have not been pushed.' }
+    } elseif ($diffExit -eq 0) {
+        Write-RefreshStep 'No snapshot changes to commit.'
+    } else {
+        throw 'Git snapshot diff failed. Snapshots have not been pushed.'
+    }
+    Write-RefreshStep 'Pushing current branch to its configured upstream.' 98
+    & $git -C $repository push | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw 'Git push failed. Any data refresh commit remains local; resolve the Git error and retry.' }
+    Write-RefreshStep 'Git push completed.'
 }
 
 function Read-WorksheetData($sheet) {
@@ -516,7 +546,6 @@ try {
     }
     Write-RefreshStep "Refreshed $($data.tasks.Count) tasks across $($data.projects.Count) projects from $source."
     Write-RefreshStep "Updated current snapshots and $($archiveDates.Count) available checkpoint(s)."
-    Write-Host 'Review all generated snapshots, then commit and push the approved data to update GitHub Pages.'
 } finally {
     Write-RefreshStep 'Cleaning up Excel and refresh staging files.'
     if ($guard) { $guard.Close($false) }
@@ -526,4 +555,5 @@ try {
     if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
     Write-RefreshStep 'Refresh cleanup complete.'
 }
+if (-not $SkipPublish) { Publish-PortalSnapshots }
 Write-RefreshStep 'Portal refresh completed successfully.' 100

@@ -114,7 +114,7 @@ try {
     $previousPreference = $ErrorActionPreference
     try {
         $ErrorActionPreference = 'Continue'
-        $failureOutput = & powershell.exe -NoProfile -File (Join-Path $src 'refresh-portal.ps1') 2>&1
+        $failureOutput = & powershell.exe -NoProfile -File (Join-Path $src 'refresh-portal.ps1') -SkipPublish 2>&1
         $failureExit = $LASTEXITCODE
     } finally { $ErrorActionPreference = $previousPreference }
     if ($failureExit -eq 0 -or ($failureOutput -join "`n") -notmatch 'Structure workbook not found') { throw 'Expected missing structure workbook failure was not reported.' }
@@ -127,7 +127,7 @@ try {
     Copy-Item -LiteralPath $legacyCheckpoint -Destination $checkpoint
     $checkpointHash = (Get-FileHash -LiteralPath $checkpoint -Algorithm SHA256).Hash
     $refreshTimer = [Diagnostics.Stopwatch]::StartNew()
-    $refreshOutput = & powershell.exe -NoProfile -File (Join-Path $src 'refresh-portal.ps1')
+    $refreshOutput = & powershell.exe -NoProfile -File (Join-Path $src 'refresh-portal.ps1') -SkipPublish
     if ($LASTEXITCODE -ne 0) { throw 'Fixture refresh failed.' }
     if ($refreshTimer.Elapsed.TotalSeconds -gt 30) { throw 'Small workbook with million-row formatting took more than 30 seconds to refresh.' }
     $log = $refreshOutput -join "`n"
@@ -194,7 +194,7 @@ try {
     }
     $savedHash = (Get-FileHash -LiteralPath $master -Algorithm SHA256).Hash
     [IO.File]::WriteAllText($checkpoint, 'Existing checkpoint inputs must not be opened again.')
-    & powershell.exe -NoProfile -File (Join-Path $src 'refresh-portal.ps1')
+    & powershell.exe -NoProfile -File (Join-Path $src 'refresh-portal.ps1') -SkipPublish
     if ($LASTEXITCODE -ne 0) { throw 'Second fixture refresh failed.' }
     if ((Get-FileHash -LiteralPath $master -Algorithm SHA256).Hash -ne $savedHash) { throw 'No-op refresh unexpectedly saved the workbook.' }
     if (@(Get-ChildItem -LiteralPath (Join-Path $base 'backups') -File).Count -ne 1) { throw 'No-op refresh created an extra backup.' }
@@ -204,7 +204,7 @@ try {
         throw 'Refresh with no new checkpoint rewrote historical files.'
     }
     Copy-Item -LiteralPath $master -Destination (Join-Path $checkpoints 'master-project-plan-2026-12-18.xlsx')
-    & powershell.exe -NoProfile -File (Join-Path $src 'refresh-portal.ps1')
+    & powershell.exe -NoProfile -File (Join-Path $src 'refresh-portal.ps1') -SkipPublish
     if ($LASTEXITCODE -ne 0) { throw 'Refresh with an additional checkpoint failed.' }
     if (-not (Test-Path -LiteralPath (Join-Path $retro '2026-12-18.js'))) { throw 'Additional checkpoint was not generated.' }
     $index = ([IO.File]::ReadAllText($indexPath) -replace '^\s*window\.PORTAL_RETRO_INDEX\s*=\s*', '' -replace ';\s*$', '') | ConvertFrom-Json
