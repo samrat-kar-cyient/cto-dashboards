@@ -142,6 +142,18 @@ test('SOL2 saved plan retains all structures and phased completion milestones', 
   assert.ok(mean(tasks, '2027-02-28') < 1);
   assert.equal(mean(tasks, '2027-03-31'), 1);
 });
+test('SOL2 tasks with reported progress are not marked Not Started', () => {
+  const data = JSON.parse(fs.readFileSync(path.join(sourceDirectory, 'portal-data.js'), 'utf8')
+    .match(/^window\.PORTAL_DATA = ([\s\S]*);\s*$/)[1]);
+  const tasks = data.tasks.filter(t => t.solution === 'SOL2');
+  assert.ok(tasks.length);
+  for (const task of tasks) {
+    if (String(task.fields.STATUS ?? '').trim().toLowerCase() === 'not started') {
+      assert.ok(!(Number(task.fields.PROGRESS) > 0),
+        `${task.sheet} row ${task.row}: ${task.fields.DETAILS} reports progress but is Not Started`);
+    }
+  }
+});
 test('SOL3 saved production tasks have valid planned schedules', () => {
   const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
   const start = html.indexOf('  const date = value =>');
