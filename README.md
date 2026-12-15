@@ -119,6 +119,23 @@ included in the existing PDF report.
 
 ## Task fields
 
+### SOL2 phased plan
+
+The SOL2 master plan uses staggered planned dates targeting Radiator completion
+by 30 January 2027, Stack and EGM by 28 February 2027, and all remaining
+structures and E2E/packaging by 31 March 2027. Completed tasks and actuals are
+preserved. Not-started work has phased start/end dates; unfinished subtasks
+follow their parent task's planned end.
+
+Each structure that previously had no master-plan tasks has three high-level
+planning placeholders: gather parameters, develop computations, and validation
+and integration. These March tasks start at zero progress with no assignee;
+their detailed scope, effort and ownership still need confirmation. The
+separate structure-progress workbook's actual statuses are not changed.
+SOL2's approved dates are fixed rather than regenerated from effort bands.
+
+### Common columns
+
 The SOL2, SOL3 and SOL4 task tables share the same 24 columns and column order.
 The common schema includes `own_tool`, `MCP`, `skills`, `Prod Assignee`,
 `POC Assignee` and `Efforts`; existing `Region`, `INPUTS RECEIVED` and

@@ -24,6 +24,38 @@ test('progress portal recognizes Saturday-only explicit-hours SOL2 plans', () =>
   assert.equal(planned(saturday, new Date(2026, 11, 12)), 1);
   assert.equal(schedule({ ...saturday, solution: 'SOL3' }), null);
 });
+test('SOL2 planned curves rise to their phased structure deadlines, not January 1', () => {
+  const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
+  const start = html.indexOf('  const date = value =>');
+  const end = html.indexOf('  const friday =', start);
+  const { date, schedule, planned } = new Function(`${html.slice(start, end)}; return { date, schedule, planned };`)();
+  const read = (file, variable) => JSON.parse(fs.readFileSync(path.join(sourceDirectory, file), 'utf8')
+    .match(new RegExp(`^window\\.${variable} = ([\\s\\S]*);\\s*$`))[1]);
+  const data = read('portal-data.js', 'PORTAL_DATA');
+  const structures = read('structure-data.js', 'STRUCTURE_PROGRESS').structures;
+  const tasks = data.tasks.filter(t => t.solution === 'SOL2' && t.fields.TYPE.trim().toLowerCase() === 'production');
+  assert.ok(tasks.every(t => schedule(t)), 'Every SOL2 production task needs valid planned dates');
+  const mean = (selection, asOf) => selection.reduce((sum, t) => sum + planned(t, date(asOf)), 0) / selection.length;
+  for (const structure of [...structures, 'E2E & Packaging']) {
+    const key = structure.trim().toLowerCase();
+    const selected = tasks.filter(t => t.category.trim().toLowerCase() === key);
+    assert.ok(selected.length, `Missing master-plan tasks for ${structure}`);
+    const deadline = key === 'radiator' ? '2027-01-30' : ['stack', 'egm'].includes(key) ? '2027-02-28' : '2027-03-31';
+    const before = key === 'radiator' ? '2027-01-01' : ['stack', 'egm'].includes(key) ? '2027-01-31' : '2027-02-28';
+    assert.equal(mean(selected, deadline), 1, `${structure} must finish by ${deadline}`);
+    assert.ok(mean(selected, before) < 1, `${structure} must not finish prematurely`);
+    assert.equal(selected.map(t => t.fields['PLAN END']).sort().at(-1), deadline);
+    const points = [];
+    for (let day = date(before); day <= date(deadline); day.setDate(day.getDate() + 1)) {
+      points.push(selected.reduce((sum, t) => sum + planned(t, day), 0) / selected.length);
+    }
+    assert.ok(points.some(value => value > 0 && value < 1), `${structure} should ramp, not jump to completion`);
+    assert.ok(points.every((value, index) => !index || value >= points[index - 1]), `${structure} plan must be monotonic`);
+  }
+  assert.ok(mean(tasks, '2027-01-01') < 1);
+  assert.ok(mean(tasks, '2027-02-28') < 1);
+  assert.equal(mean(tasks, '2027-03-31'), 1);
+});
 test('progress task rows show elapsed calendar days, including zero and missing values', () => {
   const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
   const start = html.indexOf('    const taskRow=(t,subtasks=[])=>{');
