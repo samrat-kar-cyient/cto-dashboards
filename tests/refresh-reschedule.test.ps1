@@ -45,7 +45,7 @@ try {
     $book = $excel.Workbooks.Add()
     $sheet = $book.Worksheets.Item(1)
     $sheet.Name = 'ALPHA-Tasks'
-    $headers = @('TYPE','DETAILS','DEV STATUS','PROGRESS','PLAN START','PLAN END','PLANNED ELAPSED DAYS','ACTUAL START','ACTUAL END','OWN_TOOL','MCP','SKILLS','PROD ASSIGNEE','POC ASSIGNEE','EFFORTS')
+    $headers = @('TYPE','DETAILS','STATUS','PROGRESS','PLAN START','PLAN END','PLANNED ELAPSED DAYS','ACTUAL START','ACTUAL END','OWN_TOOL','MCP','SKILLS','PROD ASSIGNEE','POC ASSIGNEE')
     for ($column = 1; $column -le $headers.Count; $column++) { Set-Text $sheet 1 $column $headers[$column-1] }
     $cases = @(
         @{ status = ' DONE '; end = $monday.AddDays(-7); formula = $true; change = $false },
@@ -76,16 +76,21 @@ try {
         elseif ($case.end) { Set-Number $sheet $row 6 $case.end.ToOADate() }
         $sheet.Cells.Item($row, 7).Formula = "=IF(OR(NOT(ISNUMBER(E$row)),NOT(ISNUMBER(F$row))),`"`",F$row-E$row)"
         Set-Text $sheet $row 13 'Fixture'
-        Set-Text $sheet $row 15 'M'
     }
     $sheet.Cells.Item(1, 5).EntireColumn.NumberFormat = 'yyyy-mm-dd'
-    $table = $sheet.ListObjects.Add(1, $sheet.Range('A1:O12'), $null, 1)
+    $table = $sheet.ListObjects.Add(1, $sheet.Range('A1:N12'), $null, 1)
     $table.Name = 'AlphaTasks'
     $sheet.Cells.Item(1048500, 40).NumberFormat = '0.00'
     $sheet.Cells.Item(2, 10).Formula = '=1/0'
     $excel.Calculation = -4135
     $excel.CalculateFullRebuild()
     $book.SaveAs($master, 51)
+    $sheet.Cells.Item(1, 3).Value2 = 'DEV STATUS'
+    $table.Resize($sheet.Range('A1:P12'))
+    $sheet.Cells.Item(1, 15).Value2 = 'EFFORTS'
+    $sheet.Cells.Item(1, 16).Value2 = 'CHECKER STATUS'
+    $legacyCheckpoint = Join-Path $base 'legacy-checkpoint.xlsx'
+    $book.SaveCopyAs($legacyCheckpoint)
     $book.Close($false); $book = $null
     $book = $excel.Workbooks.Add()
     $excel.Calculation = -4105
@@ -119,13 +124,17 @@ try {
     $checkpoints = Join-Path $base 'checkpoints'
     New-Item -ItemType Directory -Path $checkpoints | Out-Null
     $checkpoint = Join-Path $checkpoints 'master-project-plan-2026-12-11.xlsx'
-    Copy-Item -LiteralPath $master -Destination $checkpoint
+    Copy-Item -LiteralPath $legacyCheckpoint -Destination $checkpoint
     $checkpointHash = (Get-FileHash -LiteralPath $checkpoint -Algorithm SHA256).Hash
     $refreshTimer = [Diagnostics.Stopwatch]::StartNew()
     $refreshOutput = & powershell.exe -NoProfile -File (Join-Path $src 'refresh-portal.ps1')
     if ($LASTEXITCODE -ne 0) { throw 'Fixture refresh failed.' }
     if ($refreshTimer.Elapsed.TotalSeconds -gt 30) { throw 'Small workbook with million-row formatting took more than 30 seconds to refresh.' }
     $log = $refreshOutput -join "`n"
+    if ($log -notmatch ([regex]::Escape((Join-Path $src 'temp\.retro-refresh-'))) -or
+        -not (Test-Path -LiteralPath (Join-Path $src 'temp') -PathType Container)) {
+        throw 'Refresh did not keep its staging files under src\temp.'
+    }
     if ($log -notmatch '\[#{20}\]\s+100% Portal refresh completed successfully' -or
         $log -notmatch "Scanning 'ALPHA-Tasks': 12/12 rows \(100% of worksheet\)") {
         throw 'Refresh did not report percentage, progress bar and bounded worksheet row progress.'
@@ -138,6 +147,12 @@ try {
     $historical = ([IO.File]::ReadAllText($snapshotPath) -replace '^\s*window\.PORTAL_RETRO_DATA\s*=\s*', '' -replace ';\s*$', '') | ConvertFrom-Json
     if ($historical.asOfDate -ne '2026-12-11' -or $historical.tasks[1].fields.'PLAN END' -ne $monday.ToString('yyyy-MM-dd')) {
         throw 'Checkpoint did not retain its original date and pre-reschedule values.'
+    }
+    if ($historical.tasks[0].fields.STATUS -ne ' DONE ' -or
+        $historical.tasks[0].fields.PSObject.Properties.Name -contains 'DEV STATUS' -or
+        $historical.tasks[0].fields.PSObject.Properties.Name -contains 'EFFORTS' -or
+        $historical.tasks[0].fields.PSObject.Properties.Name -contains 'CHECKER STATUS') {
+        throw 'Legacy checkpoint columns were not normalized to the new status schema.'
     }
     $snapshotHash = (Get-FileHash -LiteralPath $snapshotPath -Algorithm SHA256).Hash
     $snapshotTime = (Get-Item -LiteralPath $snapshotPath).LastWriteTimeUtc

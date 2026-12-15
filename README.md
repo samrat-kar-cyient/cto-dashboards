@@ -31,7 +31,10 @@ generates checkpoint snapshots under `weekly-poc-status/src/retro` only for new
 dated spreadsheets in `weekly-poc-status/checkpoints`. Existing checkpoint
 spreadsheets are not reopened; the index is updated only when its dates change.
 Timestamped console messages show each refresh stage, elapsed time, an overall
-percentage bar and worksheet row counts. Percentages describe completed stages
+percentage bar and worksheet row counts. Temporary workbook copies, snapshot
+files and checkpoint staging directories are kept under `weekly-poc-status/src/temp`,
+which is excluded from Git and deployment. Successful runs remove their working files.
+Percentages describe completed stages
 and rows, not an estimated remaining duration. The refresh reads content-bounded
 worksheet values in bulk, ignoring formatting-only rows even when Excel's used
 range extends to the bottom of a sheet. Tasks outside an Excel table are still
@@ -52,7 +55,7 @@ Never use `git add -f` to override those exclusions. Refresh tools are versioned
 but run locally only; GitHub Actions never opens the workbook.
 
 For each task with a planned end on or before the current ISO week's Monday,
-refresh moves the planned end to that week's Friday unless the development
+refresh moves the planned end to that week's Friday unless the task
 status is `DONE` (case-insensitive). This includes subtasks and blank statuses;
 blank dates are left alone and unrecognized dates produce a warning. A formula
 in a rescheduled planned-end cell is replaced with a fixed date. On weekends,
@@ -119,29 +122,33 @@ included in the existing PDF report.
 
 ## Task fields
 
-### SOL2 phased plan
+### Status and fixed dates
 
-The SOL2 master plan uses staggered planned dates targeting Radiator completion
-by 30 January 2027, Stack and EGM by 28 February 2027, and all remaining
-structures and E2E/packaging by 31 March 2027. Completed tasks and actuals are
-preserved. Not-started work has phased start/end dates; unfinished subtasks
-follow their parent task's planned end.
+`STATUS` is the single task-status column, renamed from `DEV STATUS`.
+`CHECKER STATUS` and the L/M/H `Efforts`/`COMPLEXITY` column are removed.
+Statuses that previously referenced the checker column are fixed to their
+existing displayed values. Plan start/end, actual start/end and projected end
+are fixed date values, preserving the saved dates rather than recalculating
+them from effort bands. No task rows or retained task values were changed
+during this column cleanup.
 
-Each structure that previously had no master-plan tasks has three high-level
-planning placeholders: gather parameters, develop computations, and validation
-and integration. These March tasks start at zero progress with no assignee;
-their detailed scope, effort and ownership still need confirmation. The
-separate structure-progress workbook's actual statuses are not changed.
-SOL2's approved dates are fixed rather than regenerated from effort bands.
+The portal and refresh use `STATUS`. Previously generated checkpoints retain
+their historical data; the portal also accepts their legacy `DEV STATUS`.
+New imports of legacy checkpoint workbooks normalize it to `STATUS` and omit
+the removed columns.
+
+Milestone markers are targets, not date overrides. Progress curves use the
+dates in the current saved master workbook, which was retained as the baseline
+for this cleanup. The earlier phased replan is not reapplied automatically.
 
 ### Common columns
 
-The SOL2, SOL3 and SOL4 task tables share the same 24 columns and column order.
+The SOL2, SOL3 and SOL4 task tables share the same 22 columns and column order.
 The common schema includes `own_tool`, `MCP`, `skills`, `Prod Assignee`,
-`POC Assignee` and `Efforts`; existing `Region`, `INPUTS RECEIVED` and
+`POC Assignee` and `STATUS`; existing `Region`, `INPUTS RECEIVED` and
 `OUTPUTS PRODUCED` columns are retained on all three sheets. The workbook
 contains only these task sheets; the portal does not use the former helper and
-pending-point sheets. Refresh requires the six new task columns and exports
+pending-point sheets. Refresh validates the required task columns and exports
 their uppercase field names.
 
 `Planned Elapsed Days` is calculated by the workbook as `PLAN END - PLAN START`
@@ -153,8 +160,7 @@ The progress portal uses **only `Prod Assignee`** for production assignee filter
 Blank production assignments remain Unassigned, even if a POC assignee exists.
 The detailed task table also has a separate `POC Assignee` filter.
 Existing SOL3/SOL4 `ASSIGNEE`
-values were moved to `Prod Assignee`. Their `COMPLEXITY` columns were renamed to
-`Efforts`, retaining their L/M/H values and the original working-day formula.
+values were moved to `Prod Assignee`.
 The new fields are shown in the task tables and included in generated snapshots;
 review them before public deployment.
 
@@ -164,13 +170,9 @@ section. A matching subtask brings its parent into view; when the parent matches
 all its subtasks in the selected project and category are available in its
 details. Tasks are grouped by the parent's planned completion week.
 
-The master sheet's planned-end formula is:
-
-```text
-WORKDAY(PLAN START, IF(TYPE="Prototype",
-  IF(Efforts="L",1,IF(Efforts="M",3,4)),
-  IF(Efforts="L",2,IF(Efforts="M",5,10)))-1)
-```
+Plan dates no longer depend on a working-day formula using L/M/H effort bands.
+The `Planned Elapsed Days` formula remains; it uses only the saved start/end
+dates and does not change those dates.
 
 Run `node --test tests/progress-portal.test.cjs` to validate the progress portal.
 On Windows this also runs the Excel refresh regression test, including new-only

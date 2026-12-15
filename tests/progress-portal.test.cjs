@@ -8,7 +8,7 @@ const { execFileSync } = require('node:child_process');
 const sourceDirectory = path.join(__dirname, '..', 'weekly-poc-status', 'src');
 const task = (fields = {}, solution = 'SOL2') => ({
   solution, category: 'Frame',
-  fields: { TYPE: 'Production', DETAILS: 'Test task', 'PROD ASSIGNEE': 'A', EFFORTS: 'M', 'DEV STATUS': 'In Progress', 'PLAN START': '2026-12-07', 'PLAN END': '2026-12-18', ...fields }
+  fields: { TYPE: 'Production', DETAILS: 'Test task', 'PROD ASSIGNEE': 'A', STATUS: 'In Progress', 'PLAN START': '2026-12-07', 'PLAN END': '2026-12-18', ...fields }
 });
 test('Excel refresh reschedules overdue tasks and preserves a backup', { skip: process.platform !== 'win32' }, () => {
   execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'refresh-reschedule.test.ps1')], { stdio: 'pipe' });
@@ -24,37 +24,29 @@ test('progress portal recognizes Saturday-only explicit-hours SOL2 plans', () =>
   assert.equal(planned(saturday, new Date(2026, 11, 12)), 1);
   assert.equal(schedule({ ...saturday, solution: 'SOL3' }), null);
 });
-test('SOL2 planned curves rise to their phased structure deadlines, not January 1', () => {
+test('renamed and historical statuses produce identical progress without changing dates', () => {
   const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
   const start = html.indexOf('  const date = value =>');
   const end = html.indexOf('  const friday =', start);
-  const { date, schedule, planned } = new Function(`${html.slice(start, end)}; return { date, schedule, planned };`)();
-  const read = (file, variable) => JSON.parse(fs.readFileSync(path.join(sourceDirectory, file), 'utf8')
-    .match(new RegExp(`^window\\.${variable} = ([\\s\\S]*);\\s*$`))[1]);
-  const data = read('portal-data.js', 'PORTAL_DATA');
-  const structures = read('structure-data.js', 'STRUCTURE_PROGRESS').structures;
-  const tasks = data.tasks.filter(t => t.solution === 'SOL2' && t.fields.TYPE.trim().toLowerCase() === 'production');
-  assert.ok(tasks.every(t => schedule(t)), 'Every SOL2 production task needs valid planned dates');
-  const mean = (selection, asOf) => selection.reduce((sum, t) => sum + planned(t, date(asOf)), 0) / selection.length;
-  for (const structure of [...structures, 'E2E & Packaging']) {
-    const key = structure.trim().toLowerCase();
-    const selected = tasks.filter(t => t.category.trim().toLowerCase() === key);
-    assert.ok(selected.length, `Missing master-plan tasks for ${structure}`);
-    const deadline = key === 'radiator' ? '2027-01-30' : ['stack', 'egm'].includes(key) ? '2027-02-28' : '2027-03-31';
-    const before = key === 'radiator' ? '2027-01-01' : ['stack', 'egm'].includes(key) ? '2027-01-31' : '2027-02-28';
-    assert.equal(mean(selected, deadline), 1, `${structure} must finish by ${deadline}`);
-    assert.ok(mean(selected, before) < 1, `${structure} must not finish prematurely`);
-    assert.equal(selected.map(t => t.fields['PLAN END']).sort().at(-1), deadline);
-    const points = [];
-    for (let day = date(before); day <= date(deadline); day.setDate(day.getDate() + 1)) {
-      points.push(selected.reduce((sum, t) => sum + planned(t, day), 0) / selected.length);
+  const { date, schedule, planned, progress, actual, taskStatus } = new Function(
+    `${html.slice(start, end)}; return { date, schedule, planned, progress, actual, taskStatus };`
+  )();
+  for (const status of ['Done', 'In Progress', 'SME_CHECK', '']) {
+    const current = task({ STATUS: status, PROGRESS: 0.4, 'ACTUAL END': '2026-12-18', 'REMAINING HOURS': 20 });
+    const historical = structuredClone(current);
+    delete historical.fields.STATUS;
+    historical.fields['DEV STATUS'] = status;
+    const before = JSON.stringify([current, historical]);
+    assert.equal(taskStatus(current), taskStatus(historical));
+    assert.deepEqual(schedule(current), schedule(historical));
+    assert.equal(progress(current), progress(historical));
+    for (const asOf of ['2026-12-06', '2026-12-12', '2026-12-18']) {
+      assert.equal(planned(current, date(asOf)), planned(historical, date(asOf)));
+      assert.equal(actual(current, date(asOf), date('2026-12-15')), actual(historical, date(asOf), date('2026-12-15')));
     }
-    assert.ok(points.some(value => value > 0 && value < 1), `${structure} should ramp, not jump to completion`);
-    assert.ok(points.every((value, index) => !index || value >= points[index - 1]), `${structure} plan must be monotonic`);
+    assert.equal(JSON.stringify([current, historical]), before);
   }
-  assert.ok(mean(tasks, '2027-01-01') < 1);
-  assert.ok(mean(tasks, '2027-02-28') < 1);
-  assert.equal(mean(tasks, '2027-03-31'), 1);
+  assert.equal(taskStatus(task({ STATUS: '', 'DEV STATUS': 'Done' })), '');
 });
 test('progress task rows show elapsed calendar days, including zero and missing values', () => {
   const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
@@ -144,7 +136,7 @@ test('POC assignee filter lists scoped values and finds tasks or subtasks indepe
     const isSubtask = t => String(t.fields.TYPE).toLowerCase() === 'subtask';
     const completionWeek = () => ({key:'week', label:'Week', start:null});
     const schedule = () => true, isProduction = () => true;
-    const category = t => t.category, status = t => t.fields['DEV STATUS'], statusClass = () => '', pct = String;
+    const category = t => t.category, status = t => t.fields.STATUS, statusClass = () => '', pct = String;
     const date = () => null, fmt = () => '';
     ${html.slice(assigneeStart, assigneeEnd)}
     const tasksForSelection = () => data.tasks;
@@ -250,6 +242,10 @@ test('all exported task sheets share a schema', () => {
   const read = text => JSON.parse(text.match(/^window\.PORTAL_DATA = ([\s\S]*);\s*$/)[1]);
   const data = read(source);
   const schema = Object.keys(data.tasks[0].fields).sort();
+  assert.ok(schema.includes('STATUS'));
+  for (const removed of ['DEV STATUS', 'CHECKER STATUS', 'EFFORTS', 'COMPLEXITY']) {
+    assert.ok(!schema.includes(removed), `Removed column exported: ${removed}`);
+  }
   for (const item of data.tasks) assert.deepEqual(Object.keys(item.fields).sort(), schema, item.solution);
 });
 test('published elapsed days match the planned date difference on every valid task', () => {

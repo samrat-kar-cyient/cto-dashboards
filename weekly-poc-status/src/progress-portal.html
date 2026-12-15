@@ -195,7 +195,7 @@
       <button id="clear-task-filters" type="button">Clear task filters</button>
     </div>
     <p class="muted" style="margin-top:10px">Tasks are grouped by their planned completion date. Expand More details to see subtasks. Filters also find matching subtasks and show their parent for context. The current week is selected on load; choose all weeks to include missing or invalid dates.</p>
-    <div class="table-wrap"><table><thead><tr><th>Task</th><th>Category</th><th>Status</th><th>Progress</th><th>Plan start</th><th>Plan end</th><th title="Plan end minus plan start in calendar days">Efforts</th><th>Actual end</th><th>Production assignee</th><th>POC assignee</th><th>Own tool</th><th>MCP</th><th>Skills</th></tr></thead><tbody id="tasks"></tbody></table></div>
+    <div class="table-wrap"><table><thead><tr><th>Task</th><th>Category</th><th>Status</th><th>Progress</th><th>Plan start</th><th>Plan end</th><th title="Plan end minus plan start in calendar days">Planned elapsed days</th><th>Actual end</th><th>Production assignee</th><th>POC assignee</th><th>Own tool</th><th>MCP</th><th>Skills</th></tr></thead><tbody id="tasks"></tbody></table></div>
     <details id="orphan-subtasks" class="alert" hidden><summary>Subtasks without a preceding task</summary><ul class="subtask-list" id="orphan-subtask-list"></ul></details>
   </section>
   <section class="section card" id="structure-section" hidden>
@@ -239,14 +239,15 @@
   const category = t => String(t.category || '').trim() || 'Unspecified';
   const isProduction = t => String(t.fields.TYPE || '').trim().toLowerCase() === 'production';
   const isSubtask = t => String(t.fields.TYPE || '').trim().toLowerCase() === 'subtask';
-  const workdays = t => t.solution === 'SOL2' && typeof t.fields['REMAINING HOURS'] === 'number' && String(t.fields['DEV STATUS'] || '').trim().toLowerCase() !== 'done' ? 6 : 5;
+  const taskStatus = t => t.fields.STATUS ?? t.fields['DEV STATUS'];
+  const workdays = t => t.solution === 'SOL2' && typeof t.fields['REMAINING HOURS'] === 'number' && String(taskStatus(t) || '').trim().toLowerCase() !== 'done' ? 6 : 5;
   const schedule = t => {
     const start = date(t.fields['PLAN START']), end = date(t.fields['PLAN END']);
     return start && end && end >= start && weekdayCount(start,end,workdays(t))>0 ? {start,end} : null;
   };
   const progress = t => {
     const p = Number(t.fields.PROGRESS);
-    return String(t.fields['DEV STATUS'] || '').trim().toLowerCase() === 'done' ? 1 :
+    return String(taskStatus(t) || '').trim().toLowerCase() === 'done' ? 1 :
       (t.fields.PROGRESS !== null && t.fields.PROGRESS !== '' && Number.isFinite(p) ? Math.max(0,Math.min(1,p)) : 0);
   };
   const planned = (t,asOf) => {
@@ -258,7 +259,7 @@
   const actual = (t,asOf,today) => {
     const s = schedule(t);
     const start = date(t.fields['ACTUAL START']) || s.start;
-    const done = String(t.fields['DEV STATUS'] || '').trim().toLowerCase() === 'done';
+    const done = String(taskStatus(t) || '').trim().toLowerCase() === 'done';
     const end = date(t.fields['ACTUAL END']) || s.end;
     if (done && end <= asOf) return 1;
     if (!done && asOf >= today) return progress(t);
@@ -348,7 +349,7 @@
     }
   }
   const completionWeek = task => weekForDate(date(task.fields['PLAN END']));
-  const status = (t) => t.fields['DEV STATUS'] || 'Unspecified';
+  const status = (t) => taskStatus(t) || 'Unspecified';
   const statusClasses = new Map([['sme check','status-sme-check'],['in progress','status-in-progress'],['done','status-done']]);
   const statusClass = value => statusClasses.get(String(value).trim().toLowerCase().replace(/[\s_]+/g,' ')) || '';
   const assignee = t => String(t.fields['PROD ASSIGNEE'] || '').trim() || 'Unassigned';

@@ -3,16 +3,17 @@ if ($PSVersionTable.PSVersion.Major -lt 6) {
     Import-Module "$PSHOME\Modules\Microsoft.PowerShell.Utility\Microsoft.PowerShell.Utility.psd1"
 }
 $directory = $PSScriptRoot
+$tempDirectory = Join-Path $directory 'temp'
 $source = Join-Path (Split-Path -Parent $directory) 'master-project-plan.xlsx'
 $structureSource = Join-Path (Split-Path -Parent $directory) 'structure-progress.xlsx'
 $checkpointDirectory = Join-Path (Split-Path -Parent $directory) 'checkpoints'
 $retroDirectory = Join-Path $directory 'retro'
 $destination = Join-Path $directory 'portal-data.js'
-$temporary = Join-Path $directory ('portal-data.' + [guid]::NewGuid().ToString('N') + '.tmp')
+$temporary = Join-Path $tempDirectory ('portal-data.' + [guid]::NewGuid().ToString('N') + '.tmp')
 $structureDestination = Join-Path $directory 'structure-data.js'
-$structureTemporary = Join-Path $directory ('structure-data.' + [guid]::NewGuid().ToString('N') + '.tmp')
-$staging = Join-Path $directory ('.retro-refresh-' + [guid]::NewGuid().ToString('N'))
-$required = @('TYPE', 'DETAILS', 'DEV STATUS', 'PROGRESS', 'PLAN START', 'PLAN END', 'PLANNED ELAPSED DAYS', 'ACTUAL START', 'ACTUAL END', 'OWN_TOOL', 'MCP', 'SKILLS', 'PROD ASSIGNEE', 'POC ASSIGNEE', 'EFFORTS')
+$structureTemporary = Join-Path $tempDirectory ('structure-data.' + [guid]::NewGuid().ToString('N') + '.tmp')
+$staging = Join-Path $tempDirectory ('.retro-refresh-' + [guid]::NewGuid().ToString('N'))
+$required = @('TYPE', 'DETAILS', 'STATUS', 'PROGRESS', 'PLAN START', 'PLAN END', 'PLANNED ELAPSED DAYS', 'ACTUAL START', 'ACTUAL END', 'OWN_TOOL', 'MCP', 'SKILLS', 'PROD ASSIGNEE', 'POC ASSIGNEE')
 $dateFields = @('PLAN START', 'PLAN END', 'ACTUAL START', 'ACTUAL END', 'PROJECTED END')
 $helperSheets = @('Weekly Plans', 'Weekly Actuals', 'Task Data', 'Weekly Calc')
 $excel = $null
@@ -47,6 +48,8 @@ function Get-Headers($values, [int]$row, [int]$firstColumn, [int]$lastColumn) {
     $result = [ordered]@{}
     for ($column = $firstColumn; $column -le $lastColumn; $column++) {
         $name = ([string]$values[$row, $column]).Trim().ToUpperInvariant()
+        if ($name -in @('CHECKER STATUS', 'EFFORTS', 'COMPLEXITY')) { continue }
+        if ($name -eq 'DEV STATUS') { $name = 'STATUS' }
         if ($name) {
             if ($result.Contains($name)) {
                 if ($name -in ($required + @('CATEGORY', 'SCOPE', 'TYPE2'))) { $result[$name] = -1 }
@@ -114,7 +117,7 @@ function Get-WorkbookData([string]$source, [string]$checkpointDate, [bool]$recal
     $calculationMode = if ($reschedule) { Get-WorkbookCalculationMode $source } else { -4135 }
     $openSource = $source
     if ($reschedule) {
-        $stagedMaster = Join-Path (Split-Path -Parent $source) ('.portal-refresh-' + [guid]::NewGuid().ToString('N') + '.xlsx')
+        $stagedMaster = Join-Path $tempDirectory ('.portal-refresh-' + [guid]::NewGuid().ToString('N') + '.xlsx')
         Write-RefreshStep 'Creating isolated master workbook working copy.'
         Copy-Item -LiteralPath $source -Destination $stagedMaster
         if ($before.Hash -ne (Get-FileHash -LiteralPath $stagedMaster -Algorithm SHA256).Hash -or
@@ -237,11 +240,11 @@ function Get-WorkbookData([string]$source, [string]$checkpointDate, [bool]$recal
             if ([string]::IsNullOrWhiteSpace([string]$detail)) { continue }
             $read = Get-TaskFields $sheet $values $row $headers $date1904
             $fields = $read.fields
-            if ($reschedule -and ([string]$fields['DEV STATUS']).Trim() -ine 'DONE') {
+            if ($reschedule -and ([string]$fields['STATUS']).Trim() -ine 'DONE') {
                 $value = $values[$row, $headers['PLAN END']]
                 if ($null -ne $value -and -not [string]::IsNullOrWhiteSpace([string]$value)) {
-                    if ($read.errors | Where-Object { $_ -like 'DEV STATUS:*' }) {
-                        throw "Cannot reschedule '$($sheet.Name)' row $row because DEV STATUS has an Excel error."
+                    if ($read.errors | Where-Object { $_ -like 'STATUS:*' }) {
+                        throw "Cannot reschedule '$($sheet.Name)' row $row because STATUS has an Excel error."
                     }
                     $plannedEnd = [datetime]::MinValue
                     $maxSerial = 2958465 - $(if ($date1904) { 1462 } else { 0 })
@@ -417,6 +420,7 @@ try {
     Write-RefreshStep 'Starting portal refresh.'
     Write-RefreshStep "Master workbook: $source"
     Write-RefreshStep "Structure workbook: $structureSource"
+    New-Item -ItemType Directory -Path $tempDirectory -Force | Out-Null
     New-Item -ItemType Directory -Path $staging | Out-Null
     Write-RefreshStep "Created refresh staging directory: $staging"
     $archiveDates = @{}

@@ -46,6 +46,7 @@ jobs:
           source=weekly-poc-status/src
           git ls-files -z -- "$source" | while IFS= read -r -d '' asset; do
             case "$asset" in
+              "$source/temp/"*) continue ;;
               *.html|*.css|*.js|*.png|*.jpg|*.svg|*.ico)
                 relative="${asset#"$source"/}"
                 mkdir -p "_site/$(dirname "$relative")"
