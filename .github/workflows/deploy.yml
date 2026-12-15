@@ -38,10 +38,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify resource calculations and refresh approved snapshot
-        run: |
-          node --test tests/resource-engagement.test.cjs
-          node weekly-poc-status/src/refresh-resource-snapshot.cjs
+      - name: Verify progress portal
+        run: node --test tests/progress-portal.test.cjs
       - name: Stage public assets
         run: |
           mkdir _site
@@ -55,14 +53,12 @@ jobs:
                 ;;
             esac
           done
-          cp "$source/resource-data.js" _site/resource-data.js
           test -s _site/index.html
           test -s _site/portal-data.js
-          test -s _site/resource-data.js
           test -s _site/structure-data.js
           test -s _site/retro/index.js
           mkdir -p _site/weekly-status
-          for page in progress-portal resource-engagement; do
+          for page in progress-portal; do
             test -s "_site/$page.html"
             printf '%s\n' \
               '<!doctype html>' \

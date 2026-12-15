@@ -36,9 +36,7 @@ function Get-CalculationMode([string]$path) {
 }
 try {
     New-Item -ItemType Directory -Path $src | Out-Null
-    foreach ($name in @('refresh-portal.ps1', 'refresh-resource-snapshot.cjs', 'resource-model.js')) {
-        Copy-Item -LiteralPath (Join-Path $root "weekly-poc-status\src\$name") -Destination $src
-    }
+    Copy-Item -LiteralPath (Join-Path $root 'weekly-poc-status\src\refresh-portal.ps1') -Destination $src
     $excel = New-Object -ComObject Excel.Application
     $excel.Visible = $false
     $excel.DisplayAlerts = $false
@@ -83,6 +81,8 @@ try {
     $sheet.Cells.Item(1, 5).EntireColumn.NumberFormat = 'yyyy-mm-dd'
     $table = $sheet.ListObjects.Add(1, $sheet.Range('A1:O12'), $null, 1)
     $table.Name = 'AlphaTasks'
+    $sheet.Cells.Item(1048500, 40).NumberFormat = '0.00'
+    $sheet.Cells.Item(2, 10).Formula = '=1/0'
     $excel.Calculation = -4135
     $excel.CalculateFullRebuild()
     $book.SaveAs($master, 51)
@@ -105,20 +105,43 @@ try {
     $originalHash = (Get-FileHash -LiteralPath $master -Algorithm SHA256).Hash
     $originalMode = Get-CalculationMode $master
     if ($originalMode -ne 'manual') { throw 'Fixture did not preserve manual calculation mode.' }
-    $resourceScript = Join-Path $src 'refresh-resource-snapshot.cjs'
-    [IO.File]::WriteAllText($resourceScript, "throw new Error('fixture validation failure');")
+    Move-Item -LiteralPath $structure -Destination "$structure.unavailable"
     $previousPreference = $ErrorActionPreference
     try {
         $ErrorActionPreference = 'Continue'
         $failureOutput = & powershell.exe -NoProfile -File (Join-Path $src 'refresh-portal.ps1') 2>&1
         $failureExit = $LASTEXITCODE
     } finally { $ErrorActionPreference = $previousPreference }
-    if ($failureExit -eq 0 -or ($failureOutput -join "`n") -notmatch 'Resource snapshot validation failed') { throw 'Expected snapshot validation failure was not reported.' }
+    if ($failureExit -eq 0 -or ($failureOutput -join "`n") -notmatch 'Structure workbook not found') { throw 'Expected missing structure workbook failure was not reported.' }
     if ((Get-FileHash -LiteralPath $master -Algorithm SHA256).Hash -ne $originalHash) { throw 'Failed validation changed the master workbook.' }
     if (Test-Path -LiteralPath (Join-Path $base 'backups')) { throw 'Failed validation created a backup.' }
-    Copy-Item -LiteralPath (Join-Path $root 'weekly-poc-status\src\refresh-resource-snapshot.cjs') -Destination $resourceScript -Force
-    & powershell.exe -NoProfile -File (Join-Path $src 'refresh-portal.ps1')
+    Move-Item -LiteralPath "$structure.unavailable" -Destination $structure
+    $checkpoints = Join-Path $base 'checkpoints'
+    New-Item -ItemType Directory -Path $checkpoints | Out-Null
+    $checkpoint = Join-Path $checkpoints 'master-project-plan-2026-12-11.xlsx'
+    Copy-Item -LiteralPath $master -Destination $checkpoint
+    $checkpointHash = (Get-FileHash -LiteralPath $checkpoint -Algorithm SHA256).Hash
+    $refreshTimer = [Diagnostics.Stopwatch]::StartNew()
+    $refreshOutput = & powershell.exe -NoProfile -File (Join-Path $src 'refresh-portal.ps1')
     if ($LASTEXITCODE -ne 0) { throw 'Fixture refresh failed.' }
+    if ($refreshTimer.Elapsed.TotalSeconds -gt 30) { throw 'Small workbook with million-row formatting took more than 30 seconds to refresh.' }
+    $log = $refreshOutput -join "`n"
+    if ($log -notmatch '\[#{20}\]\s+100% Portal refresh completed successfully' -or
+        $log -notmatch "Scanning 'ALPHA-Tasks': 12/12 rows \(100% of worksheet\)") {
+        throw 'Refresh did not report percentage, progress bar and bounded worksheet row progress.'
+    }
+    $retro = Join-Path $src 'retro'
+    $snapshotPath = Join-Path $retro '2026-12-11.js'
+    $indexPath = Join-Path $retro 'index.js'
+    if (-not (Test-Path -LiteralPath $snapshotPath)) { throw 'New checkpoint was not generated.' }
+    if ((Get-FileHash -LiteralPath $checkpoint -Algorithm SHA256).Hash -ne $checkpointHash) { throw 'Checkpoint workbook was modified.' }
+    $historical = ([IO.File]::ReadAllText($snapshotPath) -replace '^\s*window\.PORTAL_RETRO_DATA\s*=\s*', '' -replace ';\s*$', '') | ConvertFrom-Json
+    if ($historical.asOfDate -ne '2026-12-11' -or $historical.tasks[1].fields.'PLAN END' -ne $monday.ToString('yyyy-MM-dd')) {
+        throw 'Checkpoint did not retain its original date and pre-reschedule values.'
+    }
+    $snapshotHash = (Get-FileHash -LiteralPath $snapshotPath -Algorithm SHA256).Hash
+    $snapshotTime = (Get-Item -LiteralPath $snapshotPath).LastWriteTimeUtc
+    $indexTime = (Get-Item -LiteralPath $indexPath).LastWriteTimeUtc
     if ((Get-CalculationMode $master) -ne $originalMode) { throw 'Workbook calculation mode changed.' }
     $backups = @(Get-ChildItem -LiteralPath (Join-Path $base 'backups') -File)
     if ($backups.Count -ne 1 -or (Get-FileHash -LiteralPath $backups[0].FullName).Hash -ne $originalHash) { throw 'Backup does not match the original workbook.' }
@@ -145,17 +168,34 @@ try {
     $excel.Quit(); $excel = $null
     $snapshot = [IO.File]::ReadAllText((Join-Path $src 'portal-data.js'))
     $data = ($snapshot -replace '^\s*window\.PORTAL_DATA\s*=\s*', '' -replace ';\s*$', '') | ConvertFrom-Json
+    if ($data.tasks.Count -ne $cases.Count) { throw 'Bounded scan lost task rows outside the Excel table.' }
+    if ($data.tasks[0].fields.OWN_TOOL -ne '#DIV/0!' -or $data.tasks[0].errors -notcontains 'OWN_TOOL: #DIV/0!') {
+        throw 'Bulk cell reads did not preserve Excel error diagnostics.'
+    }
     if ($data.sourceHash -ne (Get-FileHash -LiteralPath $master -Algorithm SHA256).Hash) { throw 'Snapshot hash does not match saved workbook.' }
     foreach ($task in $data.tasks) {
         $case = $cases[[int]$task.row - 2]
         if ($case.change -and $task.fields.'PLAN END' -ne $friday.ToString('yyyy-MM-dd')) { throw "Snapshot row $($task.row) has the wrong planned end." }
     }
     $savedHash = (Get-FileHash -LiteralPath $master -Algorithm SHA256).Hash
+    [IO.File]::WriteAllText($checkpoint, 'Existing checkpoint inputs must not be opened again.')
     & powershell.exe -NoProfile -File (Join-Path $src 'refresh-portal.ps1')
     if ($LASTEXITCODE -ne 0) { throw 'Second fixture refresh failed.' }
     if ((Get-FileHash -LiteralPath $master -Algorithm SHA256).Hash -ne $savedHash) { throw 'No-op refresh unexpectedly saved the workbook.' }
     if (@(Get-ChildItem -LiteralPath (Join-Path $base 'backups') -File).Count -ne 1) { throw 'No-op refresh created an extra backup.' }
-    Write-Output 'Verified overdue boundaries, formulas, blank values, subtasks, validation failure, backups, calculation mode and no-op refresh.'
+    if ((Get-FileHash -LiteralPath $snapshotPath -Algorithm SHA256).Hash -ne $snapshotHash -or
+        (Get-Item -LiteralPath $snapshotPath).LastWriteTimeUtc -ne $snapshotTime -or
+        (Get-Item -LiteralPath $indexPath).LastWriteTimeUtc -ne $indexTime) {
+        throw 'Refresh with no new checkpoint rewrote historical files.'
+    }
+    Copy-Item -LiteralPath $master -Destination (Join-Path $checkpoints 'master-project-plan-2026-12-18.xlsx')
+    & powershell.exe -NoProfile -File (Join-Path $src 'refresh-portal.ps1')
+    if ($LASTEXITCODE -ne 0) { throw 'Refresh with an additional checkpoint failed.' }
+    if (-not (Test-Path -LiteralPath (Join-Path $retro '2026-12-18.js'))) { throw 'Additional checkpoint was not generated.' }
+    $index = ([IO.File]::ReadAllText($indexPath) -replace '^\s*window\.PORTAL_RETRO_INDEX\s*=\s*', '' -replace ';\s*$', '') | ConvertFrom-Json
+    if (($index.date -join ',') -ne '2026-12-18,2026-12-11') { throw 'Checkpoint index does not include both dates in descending order.' }
+    if ((Get-Item -LiteralPath $snapshotPath).LastWriteTimeUtc -ne $snapshotTime) { throw 'Adding a checkpoint rewrote the existing snapshot.' }
+    Write-Output 'Verified rescheduling, formulas, backups, failure handling, no-op refresh and new-only checkpoint generation.'
 } finally {
     if ($book) { $book.Close($false) }
     if ($excel) { $excel.Quit() }

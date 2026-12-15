@@ -10,30 +10,38 @@ The site source is `weekly-poc-status/src`. GitHub Pages publishes the contents
 of that folder at the site root. Its `index.html` redirects to
 `./progress-portal.html`, preserving the GitHub Pages repository base path.
 The portal loads `portal-data.js` from the same folder.
-The deployment also generates redirect pages at the former
-`weekly-status/progress-portal.html` and `weekly-status/resource-engagement.html`
-URLs so existing bookmarks continue to work. These are compatibility redirects,
-not duplicate dashboards; the current pages remain at the site root.
+The deployment also generates a redirect page at the former
+`weekly-status/progress-portal.html` URL so existing bookmarks continue to work.
+The current page remains at the site root.
 
 Changes to that snapshot, the portal/index pages, JavaScript, CSS, images, or the
 deployment workflow on `main` trigger GitHub Actions. The workflow publishes the
-checked-in public assets and refreshes the resource snapshot from approved JSON,
+checked-in public assets,
 without reading Excel or using private paths or secrets. It can also be run
 manually from the Actions tab.
 
-On Windows with Microsoft Excel and Node.js installed, save and close
+On Windows with Microsoft Excel installed, save and close
 `weekly-poc-status/master-project-plan.xlsx` and
 `weekly-poc-status/structure-progress.xlsx`, then run
 `weekly-poc-status/src/Refresh portal.cmd` from any working directory.
 The refresh reschedules overdue tasks in the master workbook, saves any changes,
-and generates `portal-data.js`, `resource-data.js` and `structure-data.js` in
+and generates `portal-data.js` and `structure-data.js` in
 `weekly-poc-status/src`. The structure workbook is opened read-only. It also
-generates checkpoint snapshots and an index under `weekly-poc-status/src/retro`.
+generates checkpoint snapshots under `weekly-poc-status/src/retro` only for new
+dated spreadsheets in `weekly-poc-status/checkpoints`. Existing checkpoint
+spreadsheets are not reopened; the index is updated only when its dates change.
+Timestamped console messages show each refresh stage, elapsed time, an overall
+percentage bar and worksheet row counts. Percentages describe completed stages
+and rows, not an estimated remaining duration. The refresh reads content-bounded
+worksheet values in bulk, ignoring formatting-only rows even when Excel's used
+range extends to the bottom of a sheet. Tasks outside an Excel table are still
+included when they have a Details value. Macro execution and workbook events
+are disabled during refresh; worksheet formulas are retained and recalculated.
 The snapshots are generated and validated before replacing existing files. The HTML
 pages load these snapshots; they do not need to be rewritten after each refresh.
 Open `weekly-poc-status/src/index.html` for a local preview.
 Review all generated snapshots. Commit only the approved
-`weekly-poc-status/src/portal-data.js`, `weekly-poc-status/src/resource-data.js`,
+`weekly-poc-status/src/portal-data.js`,
 `weekly-poc-status/src/structure-data.js`
 and `weekly-poc-status/src/retro/*.js`
 (plus any intended portal changes), then push
@@ -54,9 +62,8 @@ Refresh edits a working copy and creates a verified, Git-ignored backup in
 workbook before running refresh. Historical checkpoint workbooks are never rescheduled.
 
 The deployment uses an explicit public-asset allowlist: tracked HTML, CSS,
-JavaScript, PNG, JPG, SVG, and ICO files under `weekly-poc-status/src`, with the
-resource snapshot regenerated from the approved portal snapshot. Workbooks,
-refresh scripts (`.cmd`, `.ps1`, `.cjs`) and tests are not deployed.
+JavaScript, PNG, JPG, SVG, and ICO files under `weekly-poc-status/src`. Workbooks,
+refresh scripts (`.cmd`, `.ps1`) and tests are not deployed.
 When introducing a new asset type, add it to the staging step
 and push paths. It deploys the repository snapshot, not local uncommitted files.
 
@@ -74,6 +81,14 @@ each workbook before refreshing. Names without a valid explicit date fail the
 refresh rather than guessing a year. The reporting-week selector loads a
 checkpoint only when selected; Latest data returns to the current workbook.
 
+Each date is imported once, when its generated `retro/YYYY-MM-DD.js` snapshot
+does not yet exist. Leaving an already imported spreadsheet in `checkpoints`
+does not trigger another import, even if its contents change. With no new
+spreadsheet, refresh only updates current data and leaves historical snapshots
+and an unchanged checkpoint index untouched. To deliberately reimport a date,
+remove its generated snapshot and rerun refresh with that date's spreadsheet
+still in `checkpoints`.
+
 Checkpoint workbooks are opened read-only in manual calculation mode. Their
 saved formula values are used rather than recalculating volatile formulas such
 as `TODAY()`. Save each checkpoint with up-to-date calculated values at the
@@ -81,7 +96,6 @@ time it represents; the filename cannot reconstruct an earlier workbook state.
 The checkpoint date controls the portal's reporting week, progress calculations,
 charts, default task week and PDF report. Actual history remains an estimate
 from the values in that snapshot, not independently recorded history.
-Resource engagement continues to show the latest snapshot only.
 Structure progress is hidden in historical views because historical structure
 workbooks are not available.
 
@@ -103,7 +117,7 @@ including rows with blank statuses. This differs from the workbook's current
 formula, which covers only part of the table. The structure section is not
 included in the existing PDF report.
 
-## Resource engagement
+## Task fields
 
 The SOL2, SOL3 and SOL4 task tables share the same 24 columns and column order.
 The common schema includes `own_tool`, `MCP`, `skills`, `Prod Assignee`,
@@ -116,13 +130,12 @@ their uppercase field names.
 `Planned Elapsed Days` is calculated by the workbook as `PLAN END - PLAN START`
 in calendar days, including weekends. Same-day plans yield zero; missing or
 non-numeric dates yield blank, and reversed dates yield a negative value.
-The progress portal shows this column; it is elapsed time, not resource effort,
-and does not change resource allocation calculations.
+The progress portal shows this elapsed-time column.
 
-Both dashboards use **only `Prod Assignee`** for production assignee filters and
-resource allocation. Blank production assignments remain Unassigned/TBD, even if
-a POC assignee exists. The detailed task table also has a separate `POC Assignee`
-filter; it does not change resource allocation. Existing SOL3/SOL4 `ASSIGNEE`
+The progress portal uses **only `Prod Assignee`** for production assignee filters.
+Blank production assignments remain Unassigned, even if a POC assignee exists.
+The detailed task table also has a separate `POC Assignee` filter.
+Existing SOL3/SOL4 `ASSIGNEE`
 values were moved to `Prod Assignee`. Their `COMPLEXITY` columns were renamed to
 `Efforts`, retaining their L/M/H values and the original working-day formula.
 The new fields are shown in the task tables and included in generated snapshots;
@@ -134,11 +147,6 @@ section. A matching subtask brings its parent into view; when the parent matches
 all its subtasks in the selected project and category are available in its
 details. Tasks are grouped by the parent's planned completion week.
 
-The separate `resource-engagement.html` page (also published at the site root) does not change progress
-calculations or the all-project PDF report. It discovers projects from the snapshot
-and provides project, category, production assignee, allocated resource, status and
-week-range filters. Informational subtasks and invalid schedules are excluded.
-
 The master sheet's planned-end formula is:
 
 ```text
@@ -147,42 +155,10 @@ WORKDAY(PLAN START, IF(TYPE="Prototype",
   IF(Efforts="L",2,IF(Efforts="M",5,10)))-1)
 ```
 
-For snapshots without explicit hours, resource effort uses that exact working-day argument: Prototype L/M/otherwise
-is 1/3/4 days; Production L/M/otherwise is 2/5/10 days. The otherwise branch
-includes blank effort bands and is flagged rather than silently replaced.
-Only Production and Prototype tasks contribute effort; subtasks are informational.
-Effort is spread proportionally over the inclusive Monday-Friday planned dates.
-Duration does not replace effort-band estimates. Completed tasks retain planned load,
-not remaining or actual effort. No holiday calendar is supplied by the formula.
-The configurable default five-day weekly capacity is a nominal assumption, not
-workbook availability; filtered percentages represent only the selected workload.
-If task fields include `ESTIMATED HOURS` and `REMAINING HOURS`, unfinished tasks
-use remaining hours, completed tasks use estimated hours, and ten hours equals one
-effort day. Unfinished SOL2 tasks use Monday-Saturday; other tasks use Monday-Friday.
-The dashboard spreads this workload across its date range and does not reproduce
-the workbook's daily allocation. Capacity defaults to five days; choose six for a
-SOL2-only six-day comparison. The capacity setting applies to all resources shown.
-For each named assignee and week, task demand shares capacity proportionally:
-named effort = weekly task effort x min(1, weekly capacity / total weekly demand
-for that assignee). The remainder, and all unassigned effort, is TBD. Allocation is
-calculated across all tasks before filters. Dates and statuses are unchanged. Work
-is not shifted between weeks or assigned to other people without an approved skills
-or assignment mapping, so TBD can coexist with unused capacity elsewhere. Weekly TBD
-days divided by capacity gives person-equivalents; the peak rounded up estimates whole
-people needed in that week, without accounting for skills or availability.
-
-After reviewing the approved `portal-data.js`, run
-`node weekly-poc-status/src/refresh-resource-snapshot.cjs` from the repository root for local previews and
-`node --test tests/resource-engagement.test.cjs` for calculation tests.
-The refresh uses JSON parsing, not code evaluation, and copies only the already
-approved task fields needed for this page. It omits workbook metadata, notes,
-sheet names and row numbers. It does not open Excel, modify the workbook or
-publish new fields from it. New fields still require explicit public approval.
-
-The deploy Action runs the same tests and regenerates `resource-data.js` from the
-committed `portal-data.js` before staging assets. Pushing a reviewed weekly
-snapshot therefore updates both pages in the same deployment; generated local
-resource snapshots do not override the committed source in Actions.
+Run `node --test tests/progress-portal.test.cjs` to validate the progress portal.
+On Windows this also runs the Excel refresh regression test, including new-only
+checkpoint imports. GitHub Actions runs the portable portal tests before deployment.
+Node.js is needed for tests, not for the local Excel refresh.
 
 The JSON payload in `portal-data.js` has a nonempty `tasks` array; each task needs a `solution` string and
 `fields` object. An optional `projects` array supplies objects with string `id`

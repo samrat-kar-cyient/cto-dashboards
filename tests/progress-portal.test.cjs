@@ -4,98 +4,14 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const os = require('node:os');
 const { execFileSync } = require('node:child_process');
 const sourceDirectory = path.join(__dirname, '..', 'weekly-poc-status', 'src');
-const M = require(path.join(sourceDirectory, 'resource-model.js'));
-const snapshot = require(path.join(sourceDirectory, 'refresh-resource-snapshot.cjs'));
 const task = (fields = {}, solution = 'SOL2') => ({
   solution, category: 'Frame',
   fields: { TYPE: 'Production', DETAILS: 'Test task', 'PROD ASSIGNEE': 'A', EFFORTS: 'M', 'DEV STATUS': 'In Progress', 'PLAN START': '2026-12-07', 'PLAN END': '2026-12-18', ...fields }
 });
 test('Excel refresh reschedules overdue tasks and preserves a backup', { skip: process.platform !== 'win32' }, () => {
   execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'refresh-reschedule.test.ps1')], { stdio: 'pipe' });
-});
-test('exact workbook effort argument including otherwise branch', () => {
-  assert.deepEqual(['L', 'M', 'H', '', 'other'].map(level => M.effort('Prototype', level)), [1, 3, 4, 4, 4]);
-  assert.deepEqual(['L', 'M', 'H', '', 'other'].map(level => M.effort('Production', level)), [2, 5, 10, 10, 10]);
-});
-test('inclusive working-day overlap conserves complexity effort, not duration', () => {
-  const { tasks } = M.prepare({ tasks: [task()] });
-  const result = M.aggregate(tasks, M.date('2026-12-07'), M.date('2026-12-14'), 5);
-  assert.equal(result.rows[0].cells['2026-12-07'].effort, 2.5);
-  assert.equal(result.rows[0].cells['2026-12-14'].effort, 2.5);
-  assert.equal(result.rows[0].total, 5);
-  assert.equal(M.weekdays(M.date('2026-12-11'), M.date('2026-12-14')), 2);
-  assert.equal(M.date('2026-02-30'), null);
-});
-test('overlapping projects share capacity proportionally and overflow to TBD', () => {
-  const model = M.prepare({ tasks: [task({ EFFORTS: 'H', 'PLAN END': '2026-12-11' }), task({ 'PLAN END': '2026-12-11' }, 'SOL9')] });
-  assert.deepEqual(model.projects.map(project => project.id), ['SOL2', 'SOL9']);
-  const result = M.aggregate(model.tasks, M.date('2026-12-07'), M.date('2026-12-07'), 5);
-  assert.equal(result.rows[0].total, 5);
-  assert.equal(result.rows[0].cells['2026-12-07'].count, 2);
-  assert.equal(result.rows[1].assignee, 'TBD');
-  assert.ok(Math.abs(result.rows[1].total - 10) < 1e-10);
-  assert.ok(Math.abs(result.allocations.get(model.tasks[0]).named - 10 / 3) < 1e-10);
-  assert.ok(Math.abs(result.allocations.get(model.tasks[1]).named - 5 / 3) < 1e-10);
-  assert.equal(model.tasks.filter(item => M.matches(item, { solution: 'SOL9', status: 'In Progress', assignee: 'A', category: 'Frame' })).length, 1);
-});
-test('invalid dates and subtasks excluded; blank complexity follows workbook; unassigned exposed', () => {
-  const { tasks } = M.prepare({ tasks: [task({ TYPE: 'Subtask' }), task({ 'PLAN END': '2026-12-06' }), task({ 'PLAN START': null }), task({ EFFORTS: null, 'PROD ASSIGNEE': null })] });
-  assert.deepEqual(tasks.map(item => item.included), [false, false, false, true]);
-  assert.equal(tasks[3].effort, 10);
-  assert.ok(tasks[3].issues.length);
-  assert.equal(M.aggregate(tasks, M.date('2026-12-07'), M.date('2026-12-14'), 5).rows[0].assignee, 'TBD');
-});
-test('filters preserve portfolio allocation and resource view separates named and TBD', () => {
-  const { tasks } = M.prepare({ tasks: [task({ EFFORTS: 'H', 'PLAN END': '2026-12-11' }), task({ 'PLAN END': '2026-12-11' }, 'SOL9'), task({ 'PROD ASSIGNEE': 'B', 'PLAN END': '2026-12-11' })] });
-  const from = M.date('2026-12-07'), to = from;
-  const all = M.aggregate(tasks, from, to, 5);
-  const project = M.aggregate(tasks, from, to, 5, { solution: 'SOL9' });
-  assert.ok(Math.abs(project.allocations.get(tasks[1]).named - all.allocations.get(tasks[1]).named) < 1e-10);
-  assert.ok(Math.abs(project.allocations.get(tasks[1]).tbd - all.allocations.get(tasks[1]).tbd) < 1e-10);
-  const gap = M.aggregate(tasks, from, to, 5, { resource: 'TBD' });
-  assert.deepEqual(gap.rows.map(row => row.assignee), ['TBD']);
-  assert.equal(gap.allocations.get(tasks[0]).named, 0);
-  assert.equal(gap.allocations.has(tasks[2]), false);
-  assert.equal(M.aggregate(tasks, from, to, 5, { resource: 'B' }).rows[0].total, 5);
-});
-test('dynamic tasks conserve effort, preserve dates and cap every named week', () => {
-  const input = { tasks: [
-    task({ EFFORTS: 'H', 'PLAN END': '2026-12-11' }, 'NEW1'),
-    task({ EFFORTS: 'H', 'PLAN END': '2026-12-18' }, 'NEW2'),
-    task({ 'PROD ASSIGNEE': null, EFFORTS: 'M' }, 'NEW3'),
-    task({ 'PROD ASSIGNEE': 'B', EFFORTS: 'H', 'PLAN END': '2026-12-11' }, 'NEW4')
-  ] };
-  const before = JSON.stringify(input);
-  const prepared = M.prepare(input);
-  const result = M.aggregate(prepared.tasks, M.date('2026-12-07'), M.date('2026-12-14'), 5);
-  assert.equal(JSON.stringify(input), before);
-  assert.deepEqual(prepared.projects.map(project => project.id), ['NEW1', 'NEW2', 'NEW3', 'NEW4']);
-  for (const row of result.rows.filter(row => row.assignee !== 'TBD')) {
-    for (const cell of Object.values(row.cells)) assert.ok(cell.effort <= 5 + 1e-10);
-  }
-  for (const item of prepared.tasks) {
-    const allocation = result.allocations.get(item);
-    assert.ok(Math.abs(allocation.named + allocation.tbd - item.effort) < 1e-10);
-  }
-  assert.equal(result.allocations.get(prepared.tasks[2]).named, 0);
-});
-test('explicit hours use SOL2 remaining work and six-day weeks without complexity fallback', () => {
-  const { tasks } = M.prepare({ tasks: [
-    task({ EFFORTS: undefined, 'ESTIMATED HOURS': 80, 'REMAINING HOURS': 60, 'PLAN START': '2026-12-12', 'PLAN END': '2026-12-19' }),
-    task({ 'DEV STATUS': 'Done', 'ESTIMATED HOURS': 30, 'REMAINING HOURS': 0, 'PLAN START': '2026-12-07', 'PLAN END': '2026-12-11' })
-  ] });
-  assert.equal(tasks[0].effort, 6);
-  assert.equal(tasks[0].days, 7);
-  assert.equal(tasks[0].workdays, 6);
-  assert.deepEqual(tasks[0].issues, []);
-  assert.equal(tasks[1].effort, 3);
-  assert.equal(tasks[1].workdays, 5);
-  const allocation = M.aggregate(tasks, M.date('2026-12-07'), M.date('2026-12-14'), 6);
-  assert.ok(Math.abs(allocation.allocations.get(tasks[0]).named + allocation.allocations.get(tasks[0]).tbd - 6) < 1e-10);
-  assert.throws(() => M.prepare({ tasks: [task({ 'ESTIMATED HOURS': 30, 'REMAINING HOURS': null })] }), /Invalid explicit hours/);
 });
 test('progress portal recognizes Saturday-only explicit-hours SOL2 plans', () => {
   const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
@@ -288,90 +204,7 @@ test('published structure snapshot has a complete table with matching column cou
     assert.ok(row.cells.every(cell => cell === null || ['string', 'number', 'boolean'].includes(typeof cell)));
   }
 });
-test('range validation, year boundary and weekend-only tasks', () => {
-  assert.throws(() => M.aggregate([], M.date('2026-12-14'), M.date('2026-12-07'), 5));
-  assert.throws(() => M.aggregate([], M.date('2026-12-07'), M.date('2026-12-14'), 0));
-  assert.throws(() => M.aggregate([], M.date('2026-12-07'), M.date('2029-12-14'), 5));
-  assert.equal(M.iso(M.monday(M.date('2027-01-01'))), '2026-12-28');
-  assert.equal(M.prepare({ tasks: [task({ 'PLAN START': '2026-12-12', 'PLAN END': '2026-12-13' })] }).tasks[0].included, false);
-});
-test('public snapshot allowlists approved fields and never executes JavaScript', () => {
-  const source = { tasks: [{ ...task(), sheet: 'private', fields: { ...task().fields, 'POC ASSIGNEE': 'POC only', OWN_TOOL: false, MCP: 'Server', SKILLS: 'Modeling', ASSIGNEE: 'legacy', 'ESTIMATED HOURS': 30, 'REMAINING HOURS': 20, NOTES: 'omit', SECRET: 'omit' } }], source: 'private', sourceHash: 'private' };
-  const result = snapshot(`window.PORTAL_DATA = ${JSON.stringify(source)};`);
-  assert.equal(result.tasks[0].fields.NOTES, undefined);
-  assert.equal(result.tasks[0].fields['REMAINING HOURS'], 20);
-  assert.equal(result.tasks[0].fields['PROD ASSIGNEE'], 'A');
-  assert.equal(result.tasks[0].fields['POC ASSIGNEE'], 'POC only');
-  assert.equal(result.tasks[0].fields.OWN_TOOL, false);
-  assert.equal(result.tasks[0].fields.MCP, 'Server');
-  assert.equal(result.tasks[0].fields.SKILLS, 'Modeling');
-  assert.equal(result.tasks[0].fields.EFFORTS, 'M');
-  assert.equal(result.tasks[0].fields.ASSIGNEE, undefined);
-  assert.equal(result.source, undefined);
-  assert.equal(result.tasks[0].sheet, undefined);
-  assert.throws(() => snapshot('window.PORTAL_DATA = {}; process.exit();'));
-  assert.throws(() => snapshot('window.PORTAL_DATA = {"tasks":[]};'));
-  const published = snapshot(fs.readFileSync(path.join(sourceDirectory, 'portal-data.js'), 'utf8'));
-  assert.ok(published.tasks.length);
-  assert.ok(M.prepare(published).projects.length >= 3);
-});
-test('entire published snapshot conserves effort without changing dates or overloading named resources', () => {
-  const data = snapshot(fs.readFileSync(path.join(sourceDirectory, 'portal-data.js'), 'utf8'));
-  const before = JSON.stringify(data);
-  const tasks = M.prepare(data).tasks.filter(item => item.included);
-  const from = M.monday(new Date(Math.min(...tasks.map(item => +item.start))));
-  const to = M.monday(new Date(Math.max(...tasks.map(item => +item.end))));
-  const result = M.aggregate(tasks, from, to, 5);
-  assert.equal(JSON.stringify(data), before);
-  for (const row of result.rows.filter(row => row.assignee !== 'TBD')) {
-    for (const cell of Object.values(row.cells)) assert.ok(cell.effort <= 5 + 1e-10);
-  }
-  for (const item of tasks) {
-    const allocation = result.allocations.get(item);
-    assert.ok(Math.abs(allocation.named + allocation.tbd - item.effort) < 1e-9);
-  }
-});
-test('page renders allocations and updates on resource filter changes', () => {
-  const elements = new Map();
-  function element(id) {
-    if (!elements.has(id)) elements.set(id, {
-      value: '', innerHTML: '', textContent: '', hidden: false, listeners: {},
-      addEventListener(event, callback) { this.listeners[event] = callback; },
-      replaceChildren() { this.innerHTML = ''; }
-    });
-    return elements.get(id);
-  }
-  const data = { tasks: [task({ EFFORTS: 'H', 'PLAN END': '2026-12-11', 'POC ASSIGNEE': 'POC only', OWN_TOOL: '<tool>', MCP: 'Server', SKILLS: 'Modeling' })] };
-  const context = { window: { ResourceModel: M, PORTAL_DATA: data }, document: { getElementById: element }, Date };
-  vm.runInNewContext(fs.readFileSync(path.join(sourceDirectory, 'resource-engagement.js'), 'utf8'), context);
-  element('from').value = element('to').value = '2026-12-07';
-  element('filters').listeners.input();
-  assert.equal(element('error').hidden, true);
-  assert.match(element('load').innerHTML, /TBD/);
-  assert.match(element('tasks').innerHTML, /A: 5 days; TBD: 5 days in range/);
-  assert.match(element('chart').innerHTML, /TBD 5 days \(100% of one person\)/);
-  assert.match(element('tasks').innerHTML, /POC only/);
-  assert.match(element('tasks').innerHTML, /&lt;tool&gt;/);
-  assert.match(element('tasks').innerHTML, /Server/);
-  assert.match(element('tasks').innerHTML, /Modeling/);
-  assert.doesNotMatch(element('assignee').innerHTML, /POC only/);
-  element('resource').value = 'TBD';
-  element('filters').listeners.change();
-  assert.match(element('summary').textContent, /5 TBD days/);
-  assert.match(element('tasks').innerHTML, /A: 0 days; TBD: 5 days in range/);
-});
-test('only production assignees receive allocation, with no POC or legacy fallback', () => {
-  const { tasks } = M.prepare({ tasks: [
-    task({ 'PROD ASSIGNEE': ' Production ', 'POC ASSIGNEE': 'POC', ASSIGNEE: 'Legacy', COMPLEXITY: 'H' }),
-    task({ 'PROD ASSIGNEE': ' ', 'POC ASSIGNEE': 'POC', ASSIGNEE: 'Legacy' })
-  ] });
-  assert.equal(tasks[0].assignee, 'Production');
-  assert.equal(tasks[0].effort, 5);
-  assert.equal(tasks[1].assignee, 'Unassigned');
-  const result = M.aggregate(tasks, M.date('2026-12-07'), M.date('2026-12-14'), 5);
-  assert.deepEqual(result.rows.map(row => row.assignee), ['Production', 'TBD']);
-  assert.equal(result.allocations.get(tasks[1]).named, 0);
-  assert.equal(result.allocations.get(tasks[1]).tbd, 5);
+test('progress assignees have no POC or legacy fallback', () => {
   const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
   const start = html.indexOf('  const assignee =');
   const end = html.indexOf('  const filterKey =', start);
@@ -380,22 +213,21 @@ test('only production assignees receive allocation, with no POC or legacy fallba
   assert.equal(assignee(task({ 'PROD ASSIGNEE': ' Production ', 'POC ASSIGNEE': 'POC', ASSIGNEE: 'Legacy' })), 'Production');
   assert.equal(assignee(task({ 'PROD ASSIGNEE': null, 'POC ASSIGNEE': 'POC', ASSIGNEE: 'Legacy' })), 'Unassigned');
 });
-test('all exported task sheets share a schema and both generated snapshots stay in sync', () => {
+test('all exported task sheets share a schema', () => {
   const source = fs.readFileSync(path.join(sourceDirectory, 'portal-data.js'), 'utf8');
   const read = text => JSON.parse(text.match(/^window\.PORTAL_DATA = ([\s\S]*);\s*$/)[1]);
   const data = read(source);
   const schema = Object.keys(data.tasks[0].fields).sort();
   for (const item of data.tasks) assert.deepEqual(Object.keys(item.fields).sort(), schema, item.solution);
-  assert.deepEqual(read(fs.readFileSync(path.join(sourceDirectory, 'resource-data.js'), 'utf8')), snapshot(source));
 });
 test('published elapsed days match the planned date difference on every valid task', () => {
   const source = fs.readFileSync(path.join(sourceDirectory, 'portal-data.js'), 'utf8');
   const data = JSON.parse(source.match(/^window\.PORTAL_DATA = ([\s\S]*);\s*$/)[1]);
   let checked = 0;
   for (const { fields } of data.tasks) {
-    const start = M.date(fields['PLAN START']), end = M.date(fields['PLAN END']);
+    const start = fields['PLAN START'] && new Date(fields['PLAN START']), end = fields['PLAN END'] && new Date(fields['PLAN END']);
     if (!start || !end) continue;
-    assert.equal(fields['PLANNED ELAPSED DAYS'], (end - start) / M.DAY);
+    assert.equal(fields['PLANNED ELAPSED DAYS'], (end - start) / 86400000);
     checked++;
   }
   assert.ok(checked > 0);
@@ -412,11 +244,12 @@ test('checkpoint index references valid snapshot files with matching dates and t
   assert.ok(Array.isArray(checkpoints));
   assert.equal(new Set(checkpoints.map(item => item.date)).size, checkpoints.length);
   for (const checkpoint of checkpoints) {
-    assert.ok(M.date(checkpoint.date), `Invalid checkpoint date ${checkpoint.date}`);
+    assert.match(checkpoint.date, /^\d{4}-\d{2}-\d{2}$/);
+    assert.equal(new Date(checkpoint.date).toISOString().slice(0, 10), checkpoint.date);
     const data = assignment(path.join(directory, `${checkpoint.date}.js`), 'PORTAL_RETRO_DATA');
     assert.equal(data.asOfDate, checkpoint.date);
     assert.ok(Array.isArray(data.tasks) && data.tasks.length);
-    assert.ok(M.prepare(data).projects.length);
+    assert.ok(Array.isArray(data.projects) && data.projects.length);
   }
 });
 test('checkpoint selection loads historical data on demand and reports missing files', async () => {
@@ -466,23 +299,6 @@ test('checkpoint selection loads historical data on demand and reports missing f
   assert.equal(missing.result, undefined);
   assert.match(missing.element('checkpoint-error').textContent, /could not be loaded/);
   assert.equal(missing.element('portal-main').hidden, true);
-});
-test('relocated refresh CLI resolves defaults beside the script, not the working directory', t => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'portal-refresh-'));
-  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
-  const scripts = path.join(directory, 'src');
-  fs.mkdirSync(scripts);
-  for (const file of ['refresh-resource-snapshot.cjs', 'resource-model.js']) {
-    fs.copyFileSync(path.join(sourceDirectory, file), path.join(scripts, file));
-  }
-  const input = `window.PORTAL_DATA = ${JSON.stringify({ tasks: [task()] })};`;
-  fs.writeFileSync(path.join(scripts, 'portal-data.js'), input);
-  execFileSync(process.execPath, [path.join(scripts, 'refresh-resource-snapshot.cjs')], { cwd: directory });
-  const output = fs.readFileSync(path.join(scripts, 'resource-data.js'), 'utf8');
-  assert.deepEqual(JSON.parse(output.match(/^window\.PORTAL_DATA = ([\s\S]*);\n$/)[1]), snapshot(input));
-  fs.writeFileSync(path.join(scripts, 'portal-data.js'), 'window.PORTAL_DATA = {"tasks":[]};');
-  assert.throws(() => execFileSync(process.execPath, [path.join(scripts, 'refresh-resource-snapshot.cjs')], { cwd: directory, stdio: 'pipe' }));
-  assert.equal(fs.readFileSync(path.join(scripts, 'resource-data.js'), 'utf8'), output);
 });
 test('site entry redirect and page assets resolve within the relocated public folder', () => {
   for (const file of fs.readdirSync(sourceDirectory).filter(file => file.endsWith('.html'))) {

@@ -9,8 +9,6 @@ $checkpointDirectory = Join-Path (Split-Path -Parent $directory) 'checkpoints'
 $retroDirectory = Join-Path $directory 'retro'
 $destination = Join-Path $directory 'portal-data.js'
 $temporary = Join-Path $directory ('portal-data.' + [guid]::NewGuid().ToString('N') + '.tmp')
-$resourceDestination = Join-Path $directory 'resource-data.js'
-$resourceTemporary = Join-Path $directory ('resource-data.' + [guid]::NewGuid().ToString('N') + '.tmp')
 $structureDestination = Join-Path $directory 'structure-data.js'
 $structureTemporary = Join-Path $directory ('structure-data.' + [guid]::NewGuid().ToString('N') + '.tmp')
 $staging = Join-Path $directory ('.retro-refresh-' + [guid]::NewGuid().ToString('N'))
@@ -19,11 +17,36 @@ $dateFields = @('PLAN START', 'PLAN END', 'ACTUAL START', 'ACTUAL END', 'PROJECT
 $helperSheets = @('Weekly Plans', 'Weekly Actuals', 'Task Data', 'Weekly Calc')
 $excel = $null
 $guard = $null
+$refreshStopwatch = [Diagnostics.Stopwatch]::StartNew()
+$refreshPercent = 0
 
-function Get-Headers($sheet, [int]$row, [int]$firstColumn, [int]$lastColumn) {
+function Write-RefreshStep([string]$message, [int]$percent = -1) {
+    if ($percent -ge 0) { $script:refreshPercent = [Math]::Max($script:refreshPercent, [Math]::Min(100, $percent)) }
+    $filled = [int][Math]::Floor($script:refreshPercent / 5)
+    $bar = ('#' * $filled) + ('-' * (20 - $filled))
+    Write-Host ("[{0:yyyy-MM-dd HH:mm:ss}] [{1:hh\:mm\:ss}] [{2}] {3,3}% {4}" -f (Get-Date), $refreshStopwatch.Elapsed, $bar, $script:refreshPercent, $message)
+}
+
+function Read-WorksheetData($sheet) {
+    # Find ignores formatting-only cells, unlike UsedRange, which can span a million rows.
+    $lastRowCell = $sheet.Cells.Find('*', [Type]::Missing, -4123, [Type]::Missing, 1, 2, $false, $false, $false)
+    if (-not $lastRowCell) { return $null }
+    $lastColumnCell = $sheet.Cells.Find('*', [Type]::Missing, -4123, [Type]::Missing, 2, 2, $false, $false, $false)
+    $lastRow = $lastRowCell.Row
+    $lastColumn = $lastColumnCell.Column
+    $values = $sheet.Range($sheet.Cells.Item(1, 1), $sheet.Cells.Item($lastRow, $lastColumn)).Value2
+    if ($values -isnot [array]) {
+        $single = New-Object 'object[,]' 2, 2
+        $single[1, 1] = $values
+        $values = $single
+    }
+    return @{ values = $values; lastRow = $lastRow; lastColumn = $lastColumn }
+}
+
+function Get-Headers($values, [int]$row, [int]$firstColumn, [int]$lastColumn) {
     $result = [ordered]@{}
     for ($column = $firstColumn; $column -le $lastColumn; $column++) {
-        $name = ([string]$sheet.Cells.Item($row, $column).Value2).Trim().ToUpperInvariant()
+        $name = ([string]$values[$row, $column]).Trim().ToUpperInvariant()
         if ($name) {
             if ($result.Contains($name)) {
                 if ($name -in ($required + @('CATEGORY', 'SCOPE', 'TYPE2'))) { $result[$name] = -1 }
@@ -33,17 +56,18 @@ function Get-Headers($sheet, [int]$row, [int]$firstColumn, [int]$lastColumn) {
     return $result
 }
 
-function Get-TaskFields($sheet, [int]$row, $headers) {
+function Get-TaskFields($sheet, $values, [int]$row, $headers, [bool]$date1904) {
     $fields = [ordered]@{}
     $errors = [System.Collections.Generic.List[string]]::new()
     foreach ($key in $headers.Keys) {
-        $cell = $sheet.Cells.Item($row, $headers[$key])
-        $value = $cell.Value2
-        if ($null -ne $value -and ($value -is [double] -or $value -is [int]) -and $value -le -2146820000) {
+        $value = $values[$row, $headers[$key]]
+        if ($value -is [Runtime.InteropServices.ErrorWrapper] -or
+            ($null -ne $value -and ($value -is [double] -or $value -is [int]) -and $value -le -2146820000)) {
+            $cell = $sheet.Cells.Item($row, $headers[$key])
             $value = [string]$cell.Text
             $errors.Add("$key`: $value")
         } elseif ($key -in $dateFields -and $null -ne $value -and $value -is [double]) {
-            $serial = $value + $(if ($sheet.Parent.Date1904) { 1462 } else { 0 })
+            $serial = $value + $(if ($date1904) { 1462 } else { 0 })
             if ($serial -ge 43831 -and $serial -le 109573) {
                 $value = [datetime]::FromOADate($serial).ToString('yyyy-MM-dd')
             } else {
@@ -78,11 +102,12 @@ function Get-WorkbookCalculationMode([string]$path) {
     } finally { $zip.Dispose() }
 }
 
-function Get-WorkbookData([string]$source, [string]$checkpointDate, [bool]$recalculate, [bool]$reschedule) {
+function Get-WorkbookData([string]$source, [string]$checkpointDate, [bool]$recalculate, [bool]$reschedule, [int]$progressStart = 40, [int]$progressEnd = 90) {
     $book = $null
     $stagedMaster = $null
     try {
     if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "Workbook not found: $source" }
+    Write-RefreshStep "Reading workbook metadata: $source" $progressStart
     $beforeInfo = Get-Item -LiteralPath $source
     $before = Get-FileHash -LiteralPath $source -Algorithm SHA256
     $sourceModified = $beforeInfo.LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss')
@@ -90,6 +115,7 @@ function Get-WorkbookData([string]$source, [string]$checkpointDate, [bool]$recal
     $openSource = $source
     if ($reschedule) {
         $stagedMaster = Join-Path (Split-Path -Parent $source) ('.portal-refresh-' + [guid]::NewGuid().ToString('N') + '.xlsx')
+        Write-RefreshStep 'Creating isolated master workbook working copy.'
         Copy-Item -LiteralPath $source -Destination $stagedMaster
         if ($before.Hash -ne (Get-FileHash -LiteralPath $stagedMaster -Algorithm SHA256).Hash -or
             $before.Hash -ne (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash) {
@@ -97,7 +123,10 @@ function Get-WorkbookData([string]$source, [string]$checkpointDate, [bool]$recal
         }
         $openSource = $stagedMaster
     }
+    Write-RefreshStep "Opening Excel workbook: $(if ($reschedule) { 'master working copy (editable)' } elseif ($checkpointDate) { "checkpoint $checkpointDate (read-only)" } else { 'read-only' })"
     $book = $excel.Workbooks.Open($openSource, 0, (-not $reschedule))
+    $date1904 = [bool]$book.Date1904
+    Write-RefreshStep "Opened Excel workbook: $([IO.Path]::GetFileName($source))"
     if ($reschedule -and $book.ReadOnly) { throw 'Working copy opened read-only; refresh cannot save changes.' }
     if (-not $reschedule -and -not $book.ReadOnly) { throw 'Workbook did not open read-only.' }
     if ($reschedule) {
@@ -106,7 +135,11 @@ function Get-WorkbookData([string]$source, [string]$checkpointDate, [bool]$recal
             throw 'Master workbook changed while opening. Save it and refresh again.'
         }
     }
-    if ($recalculate) { $excel.CalculateFullRebuild() }
+    if ($recalculate) {
+        Write-RefreshStep "Calculating workbook formulas: $([IO.Path]::GetFileName($source))"
+        $excel.CalculateFull()
+        Write-RefreshStep "Finished calculating workbook formulas: $([IO.Path]::GetFileName($source))"
+    }
     $tasks = [System.Collections.Generic.List[object]]::new()
     $projects = [System.Collections.Generic.List[object]]::new()
     $projectLookup = @{}
@@ -115,16 +148,26 @@ function Get-WorkbookData([string]$source, [string]$checkpointDate, [bool]$recal
     $today = (Get-Date).Date
     $monday = $today.AddDays(-(([int]$today.DayOfWeek + 6) % 7))
     $friday = $monday.AddDays(4)
+    $sheetIndex = 0
+    $sheetCount = $book.Worksheets.Count
+    $scanStart = $progressStart + [int](($progressEnd - $progressStart) * 0.25)
+    $scanSpan = ($progressEnd - $progressStart) * 0.5
 
     foreach ($sheet in $book.Worksheets) {
+        $sheetIndex++
+        $sheetProgress = $scanStart + [int]($scanSpan * ($sheetIndex - 1) / $sheetCount)
+        Write-RefreshStep "Reading worksheet '$($sheet.Name)' in $([IO.Path]::GetFileName($source))." $sheetProgress
         if ($sheet.Name -in $helperSheets) { continue }
-        $used = $sheet.UsedRange
-        $lastRow = $used.Row + $used.Rows.Count - 1
-        $lastColumn = $used.Column + $used.Columns.Count - 1
+        $sheetData = Read-WorksheetData $sheet
+        if (-not $sheetData) { continue }
+        $values = $sheetData.values
+        $lastRow = $sheetData.lastRow
+        $lastColumn = $sheetData.lastColumn
+        Write-RefreshStep "Read '$($sheet.Name)' in one batch: $lastRow content row(s), $lastColumn column(s); formatting-only rows ignored."
         $candidate = $null
         $namedTaskSheet = $sheet.Name -match '(?i)tasks?$'
         foreach ($table in $sheet.ListObjects) {
-            $tableHeaders = Get-Headers $sheet $table.HeaderRowRange.Row $table.Range.Column ($table.Range.Column + $table.Range.Columns.Count - 1)
+            $tableHeaders = Get-Headers $values $table.HeaderRowRange.Row $table.Range.Column ($table.Range.Column + $table.Range.Columns.Count - 1)
             $hits = @($required | Where-Object { $tableHeaders.Contains($_) }).Count
             if ($table.Name -match '(?i)tasks?$' -or $hits -ge 3) {
                 if ($candidate) { throw "Sheet '$($sheet.Name)' has multiple task tables; use one task table per project sheet." }
@@ -132,8 +175,9 @@ function Get-WorkbookData([string]$source, [string]$checkpointDate, [bool]$recal
             }
         }
         if (-not $candidate) {
-            for ($row = $used.Row; $row -le [Math]::Min($lastRow, $used.Row + 19); $row++) {
-                $rowHeaders = Get-Headers $sheet $row $used.Column $lastColumn
+            $headerStart = $sheet.UsedRange.Row
+            for ($row = $headerStart; $row -le [Math]::Min($lastRow, $headerStart + 19); $row++) {
+                $rowHeaders = Get-Headers $values $row 1 $lastColumn
                 $hits = @($required | Where-Object { $rowHeaders.Contains($_) }).Count
                 if ($hits -ge 3) {
                     if ($candidate) { throw "Sheet '$($sheet.Name)' has multiple possible task headers." }
@@ -182,22 +226,27 @@ function Get-WorkbookData([string]$source, [string]$checkpointDate, [bool]$recal
         $firstDataRow = $candidate.row + 1
         $totalRow = if ($candidate.table -and $candidate.table.ShowTotals) { $candidate.table.TotalsRowRange.Row } else { -1 }
         for ($row = $firstDataRow; $row -le $lastRow; $row++) {
+            $processed = $row - $firstDataRow + 1
+            $rowCount = $lastRow - $firstDataRow + 1
+            if ($processed -eq 1 -or $processed % 25 -eq 0 -or $row -eq $lastRow) {
+                $percent = $scanStart + [int]($scanSpan * (($sheetIndex - 1) + $processed / $rowCount) / $sheetCount)
+                Write-RefreshStep "Scanning '$($sheet.Name)': $processed/$rowCount rows ($([int](100 * $processed / $rowCount))% of worksheet)." $percent
+            }
             if ($row -eq $totalRow) { continue }
-            $detail = $sheet.Cells.Item($row, $detailsColumn).Value2
+            $detail = $values[$row, $detailsColumn]
             if ([string]::IsNullOrWhiteSpace([string]$detail)) { continue }
-            $read = Get-TaskFields $sheet $row $headers
+            $read = Get-TaskFields $sheet $values $row $headers $date1904
             $fields = $read.fields
             if ($reschedule -and ([string]$fields['DEV STATUS']).Trim() -ine 'DONE') {
-                $cell = $sheet.Cells.Item($row, $headers['PLAN END'])
-                $value = $cell.Value2
+                $value = $values[$row, $headers['PLAN END']]
                 if ($null -ne $value -and -not [string]::IsNullOrWhiteSpace([string]$value)) {
                     if ($read.errors | Where-Object { $_ -like 'DEV STATUS:*' }) {
                         throw "Cannot reschedule '$($sheet.Name)' row $row because DEV STATUS has an Excel error."
                     }
                     $plannedEnd = [datetime]::MinValue
-                    $maxSerial = 2958465 - $(if ($book.Date1904) { 1462 } else { 0 })
+                    $maxSerial = 2958465 - $(if ($date1904) { 1462 } else { 0 })
                     if (($value -is [double] -or $value -is [int]) -and $value -ge 1 -and $value -le $maxSerial) {
-                        $serial = [double]$value + $(if ($book.Date1904) { 1462 } else { 0 })
+                        $serial = [double]$value + $(if ($date1904) { 1462 } else { 0 })
                         $plannedEnd = [datetime]::FromOADate($serial).Date
                     } elseif ($value -is [string] -and [datetime]::TryParseExact($value.Trim(), 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$plannedEnd)) {
                         $plannedEnd = $plannedEnd.Date
@@ -205,7 +254,7 @@ function Get-WorkbookData([string]$source, [string]$checkpointDate, [bool]$recal
                         Write-Warning "Cannot evaluate PLAN END in '$($sheet.Name)' row $row; the value is not a valid date."
                     }
                     if ($plannedEnd -ne [datetime]::MinValue -and $plannedEnd -le $monday) {
-                        $changes.Add($cell)
+                        $changes.Add($sheet.Cells.Item($row, $headers['PLAN END']))
                     }
                 }
             }
@@ -222,13 +271,16 @@ function Get-WorkbookData([string]$source, [string]$checkpointDate, [bool]$recal
     }
     if ($projects.Count -eq 0 -or $tasks.Count -eq 0) { throw 'No project task data found. Refusing to replace existing portal data.' }
     if ($changes.Count) {
-        $fridaySerial = $friday.ToOADate() - $(if ($book.Date1904) { 1462 } else { 0 })
+        Write-RefreshStep "Recalculating after rescheduling $($changes.Count) task(s)." ($progressEnd - 10)
+        $fridaySerial = $friday.ToOADate() - $(if ($date1904) { 1462 } else { 0 })
         foreach ($cell in $changes) { $cell.Value2 = $fridaySerial }
-        $excel.CalculateFullRebuild()
+        $excel.CalculateFull()
         $excel.Calculation = $calculationMode
+        Write-RefreshStep 'Finished recalculating rescheduled tasks.'
+        foreach ($info in $sheetInfo.Values) { $info.values = (Read-WorksheetData $info.sheet).values }
         foreach ($task in $tasks) {
             $info = $sheetInfo[$task.sheet]
-            $read = Get-TaskFields $info.sheet $task.row $info.headers
+            $read = Get-TaskFields $info.sheet $info.values $task.row $info.headers $date1904
             $task.fields = $read.fields
             $task.errors = @($read.errors)
             $task.category = if ($info.categoryField) { [string]$read.fields[$info.categoryField] } else { '' }
@@ -245,8 +297,6 @@ function Get-WorkbookData([string]$source, [string]$checkpointDate, [bool]$recal
     if ($changes.Count) {
         $json = $data | ConvertTo-Json -Depth 8 -Compress
         [IO.File]::WriteAllText($temporary, "window.PORTAL_DATA = $json;`r`n", [Text.UTF8Encoding]::new($false))
-        & $node (Join-Path $directory 'refresh-resource-snapshot.cjs') $temporary $resourceTemporary | Out-Host
-        if ($LASTEXITCODE -ne 0) { throw 'Resource snapshot validation failed. The master workbook has not been saved.' }
         $backupDirectory = Join-Path (Split-Path -Parent $source) 'backups'
         if (-not (Test-Path -LiteralPath $backupDirectory -PathType Container)) { New-Item -ItemType Directory -Path $backupDirectory | Out-Null }
         $backup = Join-Path $backupDirectory ("master-project-plan-before-refresh-{0}-{1}.xlsx" -f (Get-Date -Format 'yyyyMMdd-HHmmss'), [guid]::NewGuid().ToString('N'))
@@ -274,6 +324,7 @@ function Get-WorkbookData([string]$source, [string]$checkpointDate, [bool]$recal
     $data.sourceHash = $after.Hash
     $data.sourceModified = (Get-Item -LiteralPath $source).LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss')
     if ($checkpointDate) { $data['asOfDate'] = $checkpointDate }
+    Write-RefreshStep "Finished workbook: $([IO.Path]::GetFileName($source)); $($tasks.Count) tasks." $progressEnd
     return $data
     } finally {
         if ($book) { $book.Close($false) }
@@ -293,13 +344,18 @@ function Get-StructureData([string]$source) {
     $book = $null
     try {
         if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "Structure workbook not found: $source" }
+        Write-RefreshStep "Reading structure workbook metadata: $source"
         $before = Get-FileHash -LiteralPath $source -Algorithm SHA256
         $sourceModified = (Get-Item -LiteralPath $source).LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss')
+        Write-RefreshStep 'Opening structure workbook read-only.'
         $book = $excel.Workbooks.Open($source, 0, $true)
         if (-not $book.ReadOnly) { throw 'Structure workbook did not open read-only.' }
-        $excel.CalculateFullRebuild()
+        Write-RefreshStep 'Opened structure workbook; calculating formulas.'
+        $excel.CalculateFull()
+        Write-RefreshStep 'Finished calculating structure workbook.'
         $candidate = $null
         foreach ($sheet in $book.Worksheets) {
+            Write-RefreshStep "Scanning structure worksheet '$($sheet.Name)'."
             foreach ($table in $sheet.ListObjects) {
                 if ($table.ListColumns.Count -ge 3 -and
                     ([string]$table.HeaderRowRange.Cells.Item(1, 1).Value2).Trim() -ieq 'Tasks' -and
@@ -358,10 +414,14 @@ function Get-StructureData([string]$source) {
 }
 
 try {
-    $node = (Get-Command node -CommandType Application -ErrorAction Stop).Source
+    Write-RefreshStep 'Starting portal refresh.'
+    Write-RefreshStep "Master workbook: $source"
+    Write-RefreshStep "Structure workbook: $structureSource"
     New-Item -ItemType Directory -Path $staging | Out-Null
+    Write-RefreshStep "Created refresh staging directory: $staging"
     $archiveDates = @{}
     if (Test-Path -LiteralPath $retroDirectory -PathType Container) {
+        Write-RefreshStep 'Validating existing checkpoint snapshots.'
         foreach ($file in Get-ChildItem -LiteralPath $retroDirectory -File -Filter '*.js') {
             if ($file.Name -notmatch '^(\d{4}-\d{2}-\d{2})\.js$') { continue }
             $date = Get-CheckpointDate $Matches[1]
@@ -371,59 +431,95 @@ try {
             if ($existing.asOfDate -ne $date -or -not ($existing.tasks -is [array]) -or $existing.tasks.Count -eq 0) { throw "Checkpoint snapshot has invalid date or no tasks: $($file.FullName)" }
             $archiveDates[$date] = $true
         }
+        Write-RefreshStep "Validated $($archiveDates.Count) existing checkpoint snapshot(s)."
     }
     $checkpointFiles = @()
     if (Test-Path -LiteralPath $checkpointDirectory -PathType Container) {
         $checkpointFiles = @(Get-ChildItem -LiteralPath $checkpointDirectory -File -Filter '*.xlsx' | Where-Object { $_.Name -notlike '~$*' })
     }
+    $newCheckpoints = @(
+        foreach ($file in $checkpointFiles) {
+            if ($file.Name -notmatch '^master-project-plan-(\d{4}-\d{2}-\d{2})\.xlsx$') {
+                throw "Invalid checkpoint filename '$($file.Name)'; use master-project-plan-YYYY-MM-DD.xlsx."
+            }
+            $date = Get-CheckpointDate $Matches[1]
+            if (-not $archiveDates.ContainsKey($date)) {
+                [pscustomobject]@{ file = $file; date = $date }
+            }
+        }
+    )
+    Write-RefreshStep "Found $($newCheckpoints.Count) new checkpoint workbook(s); existing checkpoints will not be regenerated."
+    Write-RefreshStep 'Starting Microsoft Excel automation.'
     $excel = New-Object -ComObject Excel.Application
     $excel.Visible = $false
     $excel.DisplayAlerts = $false
     $excel.EnableEvents = $false
+    $excel.ScreenUpdating = $false
     $excel.AskToUpdateLinks = $false
     $excel.AutomationSecurity = 3
     $guard = $excel.Workbooks.Add()
     $excel.Calculation = -4135
-    foreach ($file in $checkpointFiles) {
-        if ($file.Name -notmatch '^master-project-plan-(\d{4}-\d{2}-\d{2})\.xlsx$') {
-            throw "Invalid checkpoint filename '$($file.Name)'; use master-project-plan-YYYY-MM-DD.xlsx."
-        }
-        $date = Get-CheckpointDate $Matches[1]
-        $data = Get-WorkbookData $file.FullName $date $false $false
+    Write-RefreshStep 'Microsoft Excel automation is ready (hidden, manual calculation).'
+    $checkpointIndex = 0
+    foreach ($checkpoint in $newCheckpoints) {
+        $file = $checkpoint.file
+        $date = $checkpoint.date
+        Write-RefreshStep "Preparing checkpoint $date from $($file.Name)."
+        $checkpointStart = 5 + [int](20 * $checkpointIndex / $newCheckpoints.Count)
+        $checkpointIndex++
+        $checkpointEnd = 5 + [int](20 * $checkpointIndex / $newCheckpoints.Count)
+        $data = Get-WorkbookData $file.FullName $date $false $false $checkpointStart $checkpointEnd
         $json = $data | ConvertTo-Json -Depth 8 -Compress
         [System.IO.File]::WriteAllText((Join-Path $staging "$date.js"), "window.PORTAL_RETRO_DATA = $json;`r`n", [System.Text.UTF8Encoding]::new($false))
         $archiveDates[$date] = $true
-        Write-Host "Prepared checkpoint $date with $($data.tasks.Count) tasks from saved workbook values."
+        Write-RefreshStep "Prepared checkpoint $date with $($data.tasks.Count) tasks from saved workbook values."
     }
+    Write-RefreshStep 'Preparing structure progress snapshot.' 25
     $structureData = Get-StructureData $structureSource
     $structureJson = $structureData | ConvertTo-Json -Depth 8 -Compress
     [System.IO.File]::WriteAllText($structureTemporary, "window.STRUCTURE_PROGRESS = $structureJson;`r`n", [System.Text.UTF8Encoding]::new($false))
+    Write-RefreshStep "Prepared structure snapshot with $($structureData.rows.Count) row(s)." 40
+    Write-RefreshStep 'Preparing current portal snapshot.' 40
     $data = Get-WorkbookData $source '' $true $true
     $json = $data | ConvertTo-Json -Depth 8 -Compress
     [System.IO.File]::WriteAllText($temporary, "window.PORTAL_DATA = $json;`r`n", [System.Text.UTF8Encoding]::new($false))
-    if (-not (Test-Path -LiteralPath $resourceTemporary -PathType Leaf)) {
-        & $node (Join-Path $directory 'refresh-resource-snapshot.cjs') $temporary $resourceTemporary
-        if ($LASTEXITCODE -ne 0) { throw 'Resource snapshot generation failed. Existing snapshots have not been replaced.' }
+    Write-RefreshStep "Prepared current portal snapshot with $($data.tasks.Count) task(s)." 92
+    $indexPath = Join-Path $retroDirectory 'index.js'
+    $indexChanged = $newCheckpoints.Count -gt 0 -or -not (Test-Path -LiteralPath $indexPath -PathType Leaf)
+    if (-not $indexChanged) {
+        $indexText = [IO.File]::ReadAllText($indexPath)
+        if ($indexText -notmatch '^\s*window\.PORTAL_RETRO_INDEX\s*=\s*([\s\S]*?)\s*;\s*$') {
+            throw "Invalid checkpoint index: $indexPath"
+        }
+        $existingIndex = @($Matches[1] | ConvertFrom-Json)
+        $indexChanged = ($existingIndex.Count -ne $archiveDates.Count) -or
+            @($existingIndex | Where-Object { -not $archiveDates.ContainsKey([string]$_.date) }).Count -gt 0
     }
-    $index = @($archiveDates.Keys | Sort-Object -Descending | ForEach-Object { [ordered]@{ date = $_ } })
-    $indexJson = ConvertTo-Json -InputObject @($index) -Depth 4 -Compress
-    [System.IO.File]::WriteAllText((Join-Path $staging 'index.js'), "window.PORTAL_RETRO_INDEX = $indexJson;`r`n", [System.Text.UTF8Encoding]::new($false))
+    if ($indexChanged) {
+        $index = @($archiveDates.Keys | Sort-Object -Descending | ForEach-Object { [ordered]@{ date = $_ } })
+        $indexJson = ConvertTo-Json -InputObject @($index) -Depth 4 -Compress
+        [System.IO.File]::WriteAllText((Join-Path $staging 'index.js'), "window.PORTAL_RETRO_INDEX = $indexJson;`r`n", [System.Text.UTF8Encoding]::new($false))
+    }
+    Write-RefreshStep 'Publishing validated snapshots.' 95
     if (-not (Test-Path -LiteralPath $retroDirectory)) { New-Item -ItemType Directory -Path $retroDirectory | Out-Null }
     foreach ($file in Get-ChildItem -LiteralPath $staging -File -Filter '*.js' | Where-Object { $_.Name -ne 'index.js' }) {
         Move-Item -LiteralPath $file.FullName -Destination (Join-Path $retroDirectory $file.Name) -Force
     }
     Move-Item -LiteralPath $temporary -Destination $destination -Force
-    Move-Item -LiteralPath $resourceTemporary -Destination $resourceDestination -Force
     Move-Item -LiteralPath $structureTemporary -Destination $structureDestination -Force
-    Move-Item -LiteralPath (Join-Path $staging 'index.js') -Destination (Join-Path $retroDirectory 'index.js') -Force
-    Write-Host "Refreshed $($data.tasks.Count) tasks across $($data.projects.Count) projects from $source."
-    Write-Host "Updated current snapshots and $($archiveDates.Count) available checkpoint(s)."
+    if ($indexChanged) {
+        Move-Item -LiteralPath (Join-Path $staging 'index.js') -Destination $indexPath -Force
+    }
+    Write-RefreshStep "Refreshed $($data.tasks.Count) tasks across $($data.projects.Count) projects from $source."
+    Write-RefreshStep "Updated current snapshots and $($archiveDates.Count) available checkpoint(s)."
     Write-Host 'Review all generated snapshots, then commit and push the approved data to update GitHub Pages.'
 } finally {
+    Write-RefreshStep 'Cleaning up Excel and refresh staging files.'
     if ($guard) { $guard.Close($false) }
     if ($excel) { $excel.Quit() }
     if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary }
-    if (Test-Path -LiteralPath $resourceTemporary) { Remove-Item -LiteralPath $resourceTemporary }
     if (Test-Path -LiteralPath $structureTemporary) { Remove-Item -LiteralPath $structureTemporary }
     if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
+    Write-RefreshStep 'Refresh cleanup complete.'
 }
+Write-RefreshStep 'Portal refresh completed successfully.' 100
