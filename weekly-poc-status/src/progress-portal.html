@@ -198,7 +198,7 @@
     <h2>Milestones</h2>
     <p class="muted">Target dates for the selected solution and category.</p>
     <div class="milestones" id="milestones"></div>
-    <div class="method">Schedule progress follows equally weighted production tasks' working-day schedules; informational subtasks and invalid schedules are excluded. Business view averages each project's overall progress using its dollar-return share, independent of scope filters. Contributions are percentage points of portfolio completion, not a project's intrinsic completion. Actual history is estimated from current status and dates, not saved history. Dollar returns are saved locally in this browser; no workbook edits or uploads.</div>
+    <div class="method">Schedule progress follows equally weighted production tasks within each solution; All solutions averages the solutions' percentages with equal weight. Informational subtasks and invalid schedules are excluded. Business view averages each project's overall progress using its dollar-return share, independent of scope filters. Contributions are percentage points of portfolio completion, not a project's intrinsic completion. Actual history is estimated from current status and dates, not saved history. Dollar returns are saved locally in this browser; no workbook edits or uploads.</div>
   </section>
   <section class="section card" id="task-section">
     <div class="section-head"><div><h2>Detailed tasks</h2><p class="muted" id="task-count" aria-live="polite"></p></div></div>
@@ -386,7 +386,12 @@
     }
   } catch (error) { storageError=`Cannot load dollar returns: ${error.message}. Re-enter values; local persistence may be unavailable.`; }
   function metrics(project,point=today) {
-    const production=data.tasks.filter(t=>(project.id==='__all__' || t.solution===project.id) && isProduction(t)), valid=production.filter(schedule);
+    if (project.id==='__all__') {
+      const solutions=projects.map(p=>metrics(p,point));
+      const mean=key=>solutions.length ? solutions.reduce((sum,m)=>sum+m[key],0)/solutions.length : NaN;
+      return {valid:solutions.flatMap(m=>m.valid),excluded:solutions.reduce((sum,m)=>sum+m.excluded,0),plan:mean('plan'),act:mean('act')};
+    }
+    const production=data.tasks.filter(t=>t.solution===project.id && isProduction(t)), valid=production.filter(schedule);
     return {valid,excluded:production.length-valid.length,plan:valid.length ? valid.reduce((s,t)=>s+planned(t,point),0)/valid.length : NaN,
       act:valid.length ? valid.reduce((s,t)=>s+actual(t,point,today),0)/valid.length : NaN};
   }
@@ -436,9 +441,9 @@
   }
   $('solution').innerHTML = '<option value="__all__">All</option>' + projects.map(p=>`<option value="${escape(p.id)}">${escape(p.label)}</option>`).join('');
   if (projects.some(p=>p.id==='SOL2')) $('solution').value='SOL2';
-  function progressBox(label, production) {
+  function progressBox(label, production, totals=null) {
     const valid=production.filter(schedule), excluded=production.length-valid.length;
-    const mean=fn=>valid.length ? valid.reduce((sum,t)=>sum+fn(t,today,today),0)/valid.length : NaN;
+    const mean=fn=>totals ? totals[fn===planned?'plan':'act'] : valid.length ? valid.reduce((sum,t)=>sum+fn(t,today,today),0)/valid.length : NaN;
     return `<div class="header-project"><strong>${escape(label)}</strong><div class="header-fraction"><div class="header-fraction-row"><span>Actual est.</span><b>${pct(mean(actual))}</b></div><div class="header-fraction-row"><span>Planned</span><b>${pct(mean(planned))}</b></div></div>${excluded ? `<div class="header-excluded">${excluded} excluded</div>` : ''}</div>`;
   }
   function renderHeader() {
@@ -513,6 +518,11 @@
     return {first,last};
   }
   function chart(tasks, milestones, chartElement=$('chart'), weeksElement=$('weeks'), chartWidth=null, range=null, measure=null, plotHeight=null) {
+    if (measure && !Number.isFinite(measure(today).plan)) {
+      chartElement.innerHTML='<div class="empty">Progress unavailable: every solution needs at least one valid scheduled production task.</div>';
+      weeksElement.innerHTML='';
+      return;
+    }
     if (!tasks.length && !milestones.length) { chartElement.innerHTML='<div class="empty">No production tasks with valid planned dates or milestones in this selection.</div>'; weeksElement.innerHTML=''; return; }
     const {first,last} = range || chartHorizon(tasks,milestones);
     const weeks=[];
@@ -611,7 +621,7 @@
         <div class="print-overview-boxes business-overview" style="--columns:${Math.min(4,currentProjects.length+1)}"></div>
         <p class="print-disclosure business-disclosure"></p>
         <div class="overview-key"><span><b>On or ahead</b> Actual ≥ planned</span><span><b>Amber</b> Behind by ≤ 10 percentage points</span><span><b>Red</b> Behind by &gt; 10 percentage points</span><span><b>Unavailable</b> No valid schedule</span></div>
-        <p class="print-disclosure">Actual values are estimates. Status uses unrounded values. Schedule percentages equally weight production tasks; informational subtasks and invalid schedules are excluded. All following project charts are schedule-only.</p>`;
+        <p class="print-disclosure">Actual values are estimates. Status uses unrounded values. Solutions have equal weight in All solutions; production tasks have equal weight within each solution. Informational subtasks and invalid schedules are excluded. All following project charts are schedule-only.</p>`;
       overview.querySelector('.schedule-overview').innerHTML=currentProjects.map(project=>{
         const m=metrics(project);
         return overviewBox(project.label,m.act,m.plan,m.excluded ? `${m.excluded} excluded: invalid planned dates` : '');
@@ -621,9 +631,8 @@
       report.appendChild(overview);
     }
     for (const project of reportProjects) {
-      const production=data.tasks.filter(t=>(project.id==='__all__' || t.solution===project.id) && isProduction(t));
-      const valid=production.filter(schedule), excluded=production.length-valid.length;
-      const mean=fn=>valid.length ? valid.reduce((sum,t)=>sum+fn(t,today,today),0)/valid.length : NaN;
+      const totals=metrics(project), {valid,excluded}=totals;
+      const mean=fn=>totals[fn===planned?'plan':'act'];
       const milestones=milestoneTargets.filter(m=>project.id==='__all__' || m.solution===project.id)
         .map(m=>project.id==='__all__' ? {...m,scope:`${m.solution} · ${m.scope}`} : m);
       const horizon=chartHorizon(valid,milestones);
@@ -647,10 +656,10 @@
         <div class="print-status"><span>Actual estimate: ${pct(mean(actual))}</span><span>Planned: ${pct(mean(planned))}</span><span>${valid.length} scheduled production tasks${excluded ? ` · ${excluded} excluded for invalid planned dates` : ''}</span></div>
         <p class="print-legend">Blue: Planned &nbsp; · &nbsp; Orange: Actual estimate &nbsp; · &nbsp; Purple: Milestone</p>
         <div class="print-chart"></div><div class="print-weeks"></div>
-        <p class="print-disclosure">Planned progress follows working-day schedules. Actual history is an estimate interpolated from current status and available actual dates, not saved history. Production tasks are equally weighted; informational subtasks and tasks with invalid schedules are excluded.</p>`;
+        <p class="print-disclosure">Planned progress follows working-day schedules. Actual history is an estimate interpolated from current status and available actual dates, not saved history. Solutions have equal weight in All solutions; production tasks have equal weight within each solution. Informational subtasks and invalid schedules are excluded.</p>`;
         (png && project.id!=='__all__' ? combined : report).appendChild(page);
         const pageMilestones=range ? milestones.filter(m=>date(m.date)>=range.first && (index===ranges.length-1 ? date(m.date)<=range.last : date(m.date)<range.last)) : milestones;
-        chart(valid,pageMilestones,page.querySelector('.print-chart'),page.querySelector('.print-weeks'),png ? 1840 : 1000,range,null,png ? (project.id==='__all__' ? 600 : 100) : null);
+        chart(valid,pageMilestones,page.querySelector('.print-chart'),page.querySelector('.print-weeks'),png ? 1840 : 1000,range,project.id==='__all__' ? point=>metrics(project,point) : null,png ? (project.id==='__all__' ? 600 : 100) : 260);
       });
     }
     if (png) report.appendChild(combined);
@@ -687,7 +696,7 @@
         content.style.height=`${height}px`;
         const footer=document.createElement('div');
         footer.setAttribute('style','position:absolute;bottom:12px;left:40px;font:14px "Segoe UI",Arial,sans-serif;color:#354d61;');
-        footer.textContent=`${label} · Blue: Planned · Orange: Actual estimate · Purple: Milestone · Actual history is estimated; invalid schedules and subtasks are excluded.`;
+        footer.textContent=`${label} · Blue: Planned · Orange: Actual estimate · Purple: Milestone · Equal weight per solution; equal task weights within solutions. Actual history is estimated.`;
         content.appendChild(footer);
         const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><foreignObject width="100%" height="100%">${new XMLSerializer().serializeToString(content)}</foreignObject></svg>`;
         const image=new Image();
@@ -738,11 +747,11 @@
     $('warning').hidden=!invalid;
     $('warning').textContent=`${invalid} production task${invalid===1?' has':'s have'} missing, invalid or broken planned dates. Excluded from both chart lines and progress percentages; see task details. Fix these dates in the workbook and refresh.`;
     const w=renderBusiness(), portfolio=weighted(today,w);
-    $('stats').innerHTML=businessView ? valueBox('Business portfolio',portfolio.act,portfolio.plan) : progressBox($('category').value==='__all__' ? selectionLabel : `${selectionLabel} · ${$('category').value}`,production);
+    $('stats').innerHTML=businessView ? valueBox('Business portfolio',portfolio.act,portfolio.plan) : progressBox($('category').value==='__all__' ? selectionLabel : `${selectionLabel} · ${$('category').value}`,production,allSolutions ? metrics({id:'__all__'}) : null);
     $('chart-subtitle').textContent=`${selectionLabel} · ${$('category').value==='__all__'?'All categories':$('category').value} · Week ending Friday`;
     const milestones = milestonesForSelection();
     $('milestones').innerHTML = milestones.map(m=>`<div class="milestone-card"><strong>${escape(m.id)} · ${escape(fmt(date(m.date)))}</strong>${escape(m.scope)}</div>`).join('') || '<p class="muted">No milestones for this category.</p>';
-    chart(valid,milestones);
+    chart(valid,milestones,$('chart'),$('weeks'),null,null,allSolutions ? point=>metrics({id:'__all__'},point) : null,260);
     if (businessView) {
       $('chart-subtitle').textContent='Business-weighted portfolio · All projects · Scope filters apply only to detailed tasks';
       const allMilestones=milestoneTargets.filter(m=>projects.some(p=>p.id===m.solution)).map(m=>({...m,scope:`${m.solution} · ${m.scope}`}));

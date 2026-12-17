@@ -135,8 +135,12 @@ included in the existing PDF report.
 ## Task fields
 
 The Project selector includes **All** for cumulative status across all solutions.
-In schedule view, its numbers and weekly graph equally weight all valid
-production tasks across solutions, using the same exclusions as individual views.
+In schedule view, its numbers and weekly graph average each solution's percentage
+with equal weight: `(SOL2 + SOL3 + SOL4) / 3`. Within each solution, valid production
+tasks retain equal weight, using the same exclusions as individual views.
+Unrounded percentages are averaged before display rounding. If any solution has
+no valid scheduled production tasks, cumulative progress is unavailable rather
+than silently dropping that solution from the average.
 The category selector is disabled and detailed tasks are hidden in this view.
 Business-weighted view retains its dollar-return-weighted portfolio calculation.
 Structure progress is shown only for SOL2 with Latest data, never for All or

@@ -327,7 +327,7 @@ test('progress status styling is case-insensitive and leaves other statuses neut
   assert.equal(statusClass('Not Started'), '');
   assert.equal(statusClass('constructor'), '');
 });
-test('All solutions combines task-weighted numbers and chart data without detailed tasks', () => {
+test('All solutions equally weights solution percentages in numbers and chart data', () => {
   const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
   const slice = (start, end) => html.slice(html.indexOf(start), html.indexOf(end, html.indexOf(start)));
   const elements = new Map();
@@ -338,6 +338,7 @@ test('All solutions combines task-weighted numbers and chart data without detail
   const data = { refreshedAt: '2026-12-11', tasks: [
     task({ STATUS: 'Done', 'PLAN END': '2026-12-10', 'ACTUAL END': '2026-12-10' }),
     ...Array.from({ length: 3 }, () => task({ STATUS: 'Not Started', PROGRESS: 0 }, 'SOL3')),
+    task({ PROGRESS: 0.2 }, 'SOL4'),
     task({ 'PLAN END': null }, 'SOL4'),
     task({ TYPE: 'Subtask', STATUS: 'Done' }, 'SOL4')
   ] };
@@ -345,6 +346,7 @@ test('All solutions combines task-weighted numbers and chart data without detail
     ${slice('  const escape =', '  const checkpointSelect =')}
     const today=date('2026-12-11'), checkpointDate='', businessView=false;
     const projects=[{id:'SOL2'}, {id:'SOL3'}, {id:'SOL4'}];
+    ${slice('  function metrics(', '  function weights()')}
     ${slice('  const tasksForSelection =', '  const projects =')}
     ${slice('  function progressBox(', '  function renderHeader()')}
     ${slice('  const milestoneTargets =', '  const taskFilters =')}
@@ -360,14 +362,13 @@ test('All solutions combines task-weighted numbers and chart data without detail
   assert.equal($('category').disabled, true);
   assert.equal($('task-section').hidden, true);
   assert.equal(api.taskRenders(), 0);
-  assert.equal(api.tasksForSelection().length, 6);
-  // Four valid production tasks: one complete and three at zero, not a mean of project percentages.
+  assert.equal(api.tasksForSelection().length, 7);
   assert.match($('stats').innerHTML, /All solutions/);
-  assert.match($('stats').innerHTML, /Actual est\.<\/span><b>25\.0%/);
-  assert.match($('stats').innerHTML, /Planned<\/span><b>62\.5%/);
+  assert.match($('stats').innerHTML, /Actual est\.<\/span><b>40\.0%/);
+  assert.match($('stats').innerHTML, /Planned<\/span><b>66\.7%/);
   assert.match($('stats').innerHTML, /1 excluded/);
-  assert.match($('weeks').innerHTML, /Current week[\s\S]*Planned 62\.5%[\s\S]*Actual estimate 25\.0%/);
-  assert.match($('chart').innerHTML, /Actual estimate 25\.0%/);
+  assert.match($('weeks').innerHTML, /Current week[\s\S]*Planned 66\.7%[\s\S]*Actual estimate 40\.0%/);
+  assert.match($('chart').innerHTML, /Actual estimate 40\.0%/);
   assert.match($('milestones').innerHTML, /SOL2 · Radiator/);
   assert.match($('milestones').innerHTML, /SOL3 · All levels/);
   assert.match($('milestones').innerHTML, /SOL4 · 2D/);
@@ -380,6 +381,11 @@ test('All solutions combines task-weighted numbers and chart data without detail
     assert.ok(api.tasksForSelection().every(t => solution === '__all__' || t.solution === solution));
   }
   assert.equal(api.taskRenders(), 2);
+  data.tasks.find(t => t.solution === 'SOL4').fields['PLAN END'] = null;
+  api.render();
+  assert.match($('stats').innerHTML, /Actual est\.<\/span><b>—/);
+  assert.match($('chart').innerHTML, /Progress unavailable: every solution needs/);
+  assert.equal($('weeks').innerHTML, '');
 });
 test('print report includes cumulative and individual charts with the same task exclusions', () => {
   const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
@@ -394,8 +400,9 @@ test('print report includes cumulative and individual charts with the same task 
   });
   const report = makeElement(), calls = [];
   const data = { refreshedAt: '2026-12-11', tasks: [
-    task({ STATUS: 'Done' }),
-    task({ STATUS: 'Not Started', PROGRESS: 0 }, 'SOL3'),
+    task({ STATUS: 'Done', 'PLAN END': '2026-12-10', 'ACTUAL END': '2026-12-10' }),
+    ...Array.from({ length: 3 }, () => task({ STATUS: 'Not Started', PROGRESS: 0 }, 'SOL3')),
+    task({ PROGRESS: 0.2 }, 'SOL4'),
     task({ TYPE: 'Subtask' }, 'SOL3'),
     task({ 'PLAN END': null }, 'SOL4')
   ] };
@@ -408,7 +415,7 @@ test('print report includes cumulative and individual charts with the same task 
     const money=()=>'', returnNote=()=>'', points=pct;
     ${slice('  const milestoneTargets =', '  const milestonesForSelection =')}
     ${slice('  function chartHorizon(', '  function chart(')}
-    const chart=(tasks,milestones,element,weeks,width,range)=>calls.push({tasks,milestones,range});
+    const chart=(tasks,milestones,element,weeks,width,range,measure)=>calls.push({tasks,milestones,range,totals:measure?.(today),previous:measure?.(date('2026-12-08'))});
     ${slice('  function overviewBox(', '  const pngUrls=')}
     buildPrintReport();
     return buildPrintReport;
@@ -417,7 +424,12 @@ test('print report includes cumulative and individual charts with the same task 
   for (const label of ['All solutions', 'SOL2', 'SOL3', 'SOL4']) assert.match(overview, new RegExp(label));
   assert.equal(calls.length, report.children.length - 1);
   assert.ok(calls.length >= 4);
-  assert.deepEqual(calls[0].tasks, data.tasks.slice(0, 2));
+  assert.deepEqual(calls[0].tasks, data.tasks.slice(0, 5));
+  assert.ok(Math.abs(calls[0].totals.act - 0.4) < 1e-12);
+  assert.ok(Math.abs(calls[0].previous.plan - 0.3) < 1e-12);
+  assert.match(report.children[1].innerHTML, /Actual estimate: 40\.0%/);
+  assert.match(report.children[1].innerHTML, /Planned: 66\.7%/);
+  assert.match(overview, /All solutions[\s\S]*40\.0%[\s\S]*66\.7%/);
   assert.ok(calls[0].milestones.some(m => m.scope.startsWith('SOL2 ·')));
   for (const solution of ['SOL2', 'SOL3', 'SOL4']) {
     const index = report.children.findIndex(p => p.innerHTML.includes(`<h2>${solution} · All categories`));
@@ -429,7 +441,9 @@ test('print report includes cumulative and individual charts with the same task 
   buildReport(pngReport, true);
   assert.equal(pngReport.children.length, 2, 'One cumulative image and one combined image');
   assert.match(pngReport.children[0].innerHTML, /All solutions · All categories/);
-  assert.match(pngReport.children[0].innerHTML, /Actual estimate:.*Planned:/);
+  assert.match(pngReport.children[0].innerHTML, /Actual estimate: 40\.0%/);
+  assert.match(pngReport.children[0].innerHTML, /Planned: 66\.7%/);
+  assert.ok(Math.abs(calls[0].totals.act - 0.4) < 1e-12);
   const individual = pngReport.children[1].children;
   assert.equal(individual.length, 3);
   for (const [index, solution] of ['SOL2', 'SOL3', 'SOL4'].entries()) {
