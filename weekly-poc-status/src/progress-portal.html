@@ -13,6 +13,7 @@
   .header-actions { display:flex; flex:none; align-items:center; gap:8px; }
   .header-actions label { color:#e7f2fa; }
   .header-actions .export-button { margin-left:0; }
+  .header-actions > .export-button { width:120px; flex:none; }
   .header-actions button { white-space:nowrap; }
   .header-actions .scope-filters { flex-wrap:nowrap; }
   .header-actions .scope-filters select { min-width:0; width:190px; }
@@ -176,7 +177,7 @@
   <div class="header-summary" id="header-summary" aria-label="All projects progress, actual over planned" tabindex="0"></div>
   <div class="checkpoint-picker"><label for="checkpoint-select">Reporting week</label><select id="checkpoint-select"><option value="">Latest data</option></select></div>
   <div class="header-actions">
-    <button class="view-button" id="business-view" type="button" aria-pressed="false">Business view</button>
+    <button class="export-button" id="business-view" type="button" aria-pressed="false">Business view</button>
     <button class="export-button" id="export-pdf" type="button" title="Generates a combined solutions PNG and a cumulative PNG, then opens Print / Save as PDF. Reports remain available in the generated reports dropdown.">Status Export</button>
     <div id="export-downloads" class="scope-filters" hidden>
       <div><label for="export-report">Generated reports</label><select id="export-report"></select></div>
