@@ -9,7 +9,10 @@
   * { box-sizing: border-box; }
   [hidden] { display:none !important; }
   body { margin: 0; }
-  header { background:#123253; color:white; padding:8px max(24px, calc((100% - 1440px)/2)); display:flex; align-items:center; gap:16px; overflow-x:auto; }
+  header { background:#123253; color:white; padding:8px max(24px, calc((100% - 1440px)/2)); display:flex; align-items:center; gap:16px; flex-wrap:wrap; overflow-x:auto; }
+  .header-actions { display:flex; flex:1 0 100%; align-items:center; gap:8px 12px; flex-wrap:wrap; min-width:0; }
+  .header-actions label { color:#e7f2fa; }
+  .header-actions .export-button { margin-left:0; }
   .refresh-date { font-size:13px; font-weight:600; white-space:nowrap; flex:none; }
   .checkpoint-picker { flex:none; margin-left:auto; }
   .checkpoint-picker label { color:#e7f2fa; margin-bottom:3px; }
@@ -165,7 +168,19 @@
 </style>
 </head>
 <body>
-<header><div class="refresh-date" id="refresh-date"></div><div class="header-summary" id="header-summary" aria-label="All projects progress, actual over planned" tabindex="0"></div><div class="checkpoint-picker"><label for="checkpoint-select">Reporting week</label><select id="checkpoint-select"><option value="">Latest data</option></select></div></header>
+<header>
+  <div class="refresh-date" id="refresh-date"></div>
+  <div class="header-summary" id="header-summary" aria-label="All projects progress, actual over planned" tabindex="0"></div>
+  <div class="checkpoint-picker"><label for="checkpoint-select">Reporting week</label><select id="checkpoint-select"><option value="">Latest data</option></select></div>
+  <div class="header-actions">
+    <button class="view-button" id="business-view" type="button" aria-pressed="false">Business-weighted view</button>
+    <button class="export-button" id="export-pdf" type="button" title="Generates a combined solutions PNG and a cumulative PNG, then opens Print / Save as PDF. Reports remain available in the generated reports dropdown.">Status Export</button>
+    <div id="export-downloads" class="scope-filters" hidden>
+      <div><label for="export-report">Generated reports</label><select id="export-report"></select></div>
+      <button class="view-button" id="download-report" type="button">Download selected PNG</button>
+    </div>
+  </div>
+</header>
 <div class="checkpoint-state" id="checkpoint-state" role="status"></div>
 <div class="alert" id="checkpoint-error" role="alert" hidden></div>
 <main id="portal-main" hidden>
@@ -176,12 +191,6 @@
       <div><label id="category-label" for="category">Structure</label><select id="category"></select></div>
     </div>
     <div class="scope-status" id="stats" aria-live="polite"></div>
-    <button class="view-button" id="business-view" type="button" aria-pressed="false">Business-weighted view</button>
-    <button class="export-button" id="export-pdf" type="button" title="Generates a combined solutions PNG and a cumulative PNG, then opens Print / Save as PDF. Reports remain available in the generated reports dropdown.">Status Export</button>
-    <div id="export-downloads" class="scope-filters" hidden>
-      <div><label for="export-report">Generated reports</label><select id="export-report"></select></div>
-      <button class="view-button" id="download-report" type="button">Download selected PNG</button>
-    </div>
   </div>
   <div id="export-status" class="muted" role="status" aria-live="polite"></div>
   <div id="export-error" class="alert" role="alert" hidden></div>
