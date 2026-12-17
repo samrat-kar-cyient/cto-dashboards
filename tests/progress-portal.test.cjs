@@ -399,7 +399,7 @@ test('print report includes cumulative and individual charts with the same task 
     task({ TYPE: 'Subtask' }, 'SOL3'),
     task({ 'PLAN END': null }, 'SOL4')
   ] };
-  new Function('data', '$', 'document', 'calls', `
+  const buildReport = new Function('data', '$', 'document', 'calls', `
     ${slice('  const escape =', '  const checkpointSelect =')}
     const today=date('2026-12-11'), checkpointDate='', reportingWeek=weekForDate(today), reportingWeekEnding=today;
     const projects=['SOL2','SOL3','SOL4'].map(id=>({id,label:id}));
@@ -411,6 +411,7 @@ test('print report includes cumulative and individual charts with the same task 
     const chart=(tasks,milestones,element,weeks,width,range)=>calls.push({tasks,milestones,range});
     ${slice('  function overviewBox(', '  const pngUrls=')}
     buildPrintReport();
+    return buildPrintReport;
   `)(data, () => report, { createElement: makeElement }, calls);
   const overview = report.children[0].querySelector('.schedule-overview').innerHTML;
   for (const label of ['All solutions', 'SOL2', 'SOL3', 'SOL4']) assert.match(overview, new RegExp(label));
@@ -423,11 +424,23 @@ test('print report includes cumulative and individual charts with the same task 
     assert.ok(index > 0);
     assert.ok(calls[index - 1].tasks.every(t => t.solution === solution && t.fields.TYPE === 'Production' && t.fields['PLAN END']));
   }
+  const pngReport = makeElement();
+  calls.length = 0;
+  buildReport(pngReport, true);
+  assert.equal(pngReport.children.length, 2, 'One cumulative image and one combined image');
+  assert.match(pngReport.children[0].innerHTML, /All solutions · All categories/);
+  assert.match(pngReport.children[0].innerHTML, /Actual estimate:.*Planned:/);
+  const individual = pngReport.children[1].children;
+  assert.equal(individual.length, 3);
+  for (const [index, solution] of ['SOL2', 'SOL3', 'SOL4'].entries()) {
+    assert.match(individual[index].innerHTML, new RegExp(`<h2>${solution} · All categories`));
+  }
+  assert.equal(calls.length, 4, 'PNG charts use full timelines without pagination');
 });
-test('PNG export generates one download per report page and cleans up on encoding failure', async () => {
+test('PNG export populates a reports dropdown and cleans up on encoding failure', async () => {
   const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
   const start = html.indexOf('  const pngUrls='), end = html.indexOf('  function render()', start);
-  const elements = new Map(), revoked = [], clicked = [];
+  const elements = new Map(), revoked = [];
   const $ = id => {
     if (!elements.has(id)) elements.set(id, {
       children: [], textContent: '',
@@ -436,13 +449,16 @@ test('PNG export generates one download per report page and cleans up on encodin
     });
     return elements.get(id);
   };
-  $('print-report').children = [1, 2].map(n => ({ cloneNode: () => ({ page: n }) }));
   let encoded = 0, failAt = 0;
   class Style { cssText = 'body { color: black; }'; }
   class Media {}
   const document = {
     styleSheets: [{ cssRules: [new Style()] }],
-    createElementNS: () => ({ setAttribute() {}, append() {}, appendChild() {} }),
+    body: { appendChild() {} },
+    createElementNS: () => ({
+      style: {}, setAttribute() {}, append() {}, appendChild() {},
+      getBoundingClientRect: () => ({ height: 900 })
+    }),
     createElement(tag) {
       if (tag === 'canvas') return {
         getContext: () => ({ scale() {}, drawImage() {} }),
@@ -452,25 +468,33 @@ test('PNG export generates one download per report page and cleans up on encodin
           resolve(encoded === failAt ? null : {});
         }
       };
-      return { setAttribute() {}, style: {}, click() { clicked.push(this.download); } };
+      return {
+        children: [], dataset: {}, setAttribute() {},
+        attachShadow: () => ({ appendChild() {} }), remove() {}
+      };
     }
   };
   const generate = new Function('$', 'document', 'CSSStyleRule', 'CSSMediaRule', 'XMLSerializer', 'Image', 'URL', `
     const printFilenameTitle='report-W51';
+    const buildPrintReport=(report,png)=>{
+      if (!png) throw new Error('Expected PNG layout');
+      report.children=[1,2].map(n=>({cloneNode:()=>({page:n})}));
+    };
     ${html.slice(start, end)}
     return generateReportPngs;
   `)($, document, Style, Media, class { serializeToString() { return '<div />'; } },
     class { set src(value) { assert.match(value, /^data:image\/svg\+xml/); this.onload(); } },
     { createObjectURL: () => `blob:${encoded}`, revokeObjectURL: url => revoked.push(url) });
   await generate();
-  assert.deepEqual(clicked, ['report-W51-page-01.png', 'report-W51-page-02.png']);
-  assert.equal($('export-downloads').children.length, 2);
+  assert.deepEqual($('export-report').children.map(option => option.dataset.filename),
+    ['report-W51-all-solutions.png', 'report-W51-individual-solutions.png']);
+  assert.equal($('export-downloads').hidden, false);
   await generate();
   assert.deepEqual(revoked, ['blob:1', 'blob:2']);
   failAt = encoded + 2;
   await assert.rejects(generate, /Could not encode PNG for report page 2/);
   assert.equal(revoked.at(-1), 'blob:5');
-  assert.equal($('export-downloads').children.length, 2, 'Previous successful downloads remain available');
+  assert.equal($('export-report').children.length, 2, 'Previous successful reports remain available');
 });
 test('structure progress counts all task rows, escapes cells and shows only latest SOL2', () => {
   const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');

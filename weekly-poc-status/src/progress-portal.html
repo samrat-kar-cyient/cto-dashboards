@@ -166,11 +166,14 @@
     </div>
     <div class="scope-status" id="stats" aria-live="polite"></div>
     <button class="view-button" id="business-view" type="button" aria-pressed="false">Business-weighted view</button>
-    <button class="export-button" id="export-pdf" type="button" title="Downloads one PNG per report page, then opens Print / Save as PDF. Allow multiple downloads if prompted. Turn off Headers and footers to omit file URLs. Report page numbers are included.">Print / save PDF + PNGs · all projects</button>
+    <button class="export-button" id="export-pdf" type="button" title="Generates a combined solutions PNG and a cumulative PNG, then opens Print / Save as PDF. Reports remain available in the generated reports dropdown.">Status Export</button>
   </div>
   <div id="export-status" class="muted" role="status" aria-live="polite"></div>
   <div id="export-error" class="alert" role="alert" hidden></div>
-  <div id="export-downloads" class="muted"></div>
+  <div id="export-downloads" class="scope-filters" hidden>
+    <div><label for="export-report">Generated reports</label><select id="export-report"></select></div>
+    <button class="view-button" id="download-report" type="button">Download selected PNG</button>
+  </div>
   <div class="business-row" id="business-summary" aria-live="polite"></div>
   <p class="muted" id="business-note"></p>
   <div id="weight-warning" class="alert" hidden role="alert"></div>
@@ -573,17 +576,17 @@
     const state=contribution ? ['neutral',Number.isFinite(act) && Number.isFinite(plan) ? 'Contribution, not intrinsic completion' : 'Contribution unavailable'] : !Number.isFinite(gap) ? ['neutral','Unavailable'] : gap<=tolerance ? ['green','On or ahead'] : gap<=0.1+tolerance ? ['amber','Behind by ≤ 10 pp'] : ['red','Behind by > 10 pp'];
     return `<div class="overview-card overview-${state[0]}"><h3>${escape(label)}</h3><div class="overview-values"><div class="overview-value"><span>Actual est.</span><b>${contribution?points(act):pct(act)}</b></div><div class="overview-value"><span>Planned</span><b>${contribution?points(plan):pct(plan)}</b></div></div><div class="overview-verdict">${escape(state[1])}</div>${note ? `<div class="overview-excluded">${escape(note)}</div>` : ''}</div>`;
   }
-  function buildPrintReport() {
+  function buildPrintReport(report=$('print-report'),png=false) {
     const refreshed=date(String(checkpointDate || data.refreshedAt || '').slice(0,10));
     const refreshLabel=refreshed ? `${fmt(refreshed)} · ${weekForDate(refreshed).key}` : 'Unavailable';
     const reportingHeading=`<h2 class="print-reporting">Reporting week: ${escape(reportingWeek.key)} · Week ending (Friday): ${escape(fmt(reportingWeekEnding))}</h2>`;
-    const report=$('print-report');
     report.innerHTML='';
+    const combined=document.createElement('div');
     const w=weights(), portfolio=weighted(today,w);
     const dollarTotal=w.entries.every(e=>e.valid) ? w.entries.reduce((sum,e)=>sum+e.value,0) : NaN;
     const overviewBatch=4;
     const reportProjects=[{id:'__all__',label:'All solutions'},...projects];
-    for (let offset=0; offset<reportProjects.length; offset+=overviewBatch) {
+    for (let offset=0; !png && offset<reportProjects.length; offset+=overviewBatch) {
       const currentProjects=reportProjects.slice(offset,offset+overviewBatch);
       const columns=Math.min(4,currentProjects.length);
       const overview=document.createElement('section');
@@ -614,7 +617,8 @@
         .map(m=>project.id==='__all__' ? {...m,scope:`${m.solution} · ${m.scope}`} : m);
       const horizon=chartHorizon(valid,milestones);
       const ranges=[];
-      if (horizon) {
+      if (png) ranges.push(horizon);
+      else if (horizon) {
         for (let first=horizon.first; first<=horizon.last;) {
           const end=addDays(first,19*7), last=end<horizon.last ? end : horizon.last;
           ranges.push({first,last});
@@ -633,33 +637,46 @@
         <p class="print-legend">Blue: Planned &nbsp; · &nbsp; Orange: Actual estimate &nbsp; · &nbsp; Purple: Milestone</p>
         <div class="print-chart"></div><div class="print-weeks"></div>
         <p class="print-disclosure">Planned progress follows working-day schedules. Actual history is an estimate interpolated from current status and available actual dates, not saved history. Production tasks are equally weighted; informational subtasks and tasks with invalid schedules are excluded.</p>`;
-        report.appendChild(page);
+        (png && project.id!=='__all__' ? combined : report).appendChild(page);
         const pageMilestones=range ? milestones.filter(m=>date(m.date)>=range.first && (index===ranges.length-1 ? date(m.date)<=range.last : date(m.date)<range.last)) : milestones;
         chart(valid,pageMilestones,page.querySelector('.print-chart'),page.querySelector('.print-weeks'),1000,range);
       });
     }
+    if (png) report.appendChild(combined);
   }
   const pngUrls=[];
   async function generateReportPngs() {
-    const pages=[...$('print-report').children];
+    const report=document.createElement('div');
+    buildPrintReport(report,true);
+    const pages=[...report.children];
     const styles=[...document.styleSheets[0].cssRules].flatMap(rule=>
       rule instanceof CSSStyleRule ? [rule.cssText] :
       rule instanceof CSSMediaRule && rule.conditionText==='print' ? [...rule.cssRules].map(r=>r.cssText) : []
     ).join('\n');
-    const width=1047, height=718, scale=2;
+    const width=1047, scale=2;
     const downloads=[];
     try {
       for (const [index,page] of pages.entries()) {
-        $('export-status').textContent=`Generating PNG ${index+1} of ${pages.length}...`;
+        const label=index===0 ? 'All solutions - cumulative' : 'Individual solutions - combined';
+        $('export-status').textContent=`Generating ${label} PNG...`;
         const content=document.createElementNS('http://www.w3.org/1999/xhtml','div');
         content.setAttribute('class','print-report');
-        content.setAttribute('style',`background:white;width:${width}px;height:${height}px;padding-bottom:20px;position:relative;`);
+        content.setAttribute('style',`background:white;width:${width}px;position:relative;`);
         const style=document.createElement('style');
         style.textContent=styles;
         content.append(style,page.cloneNode(true));
+        const host=document.createElement('div');
+        host.setAttribute('style','position:fixed;left:-100000px;top:0;visibility:hidden;');
+        let height;
+        try {
+          host.attachShadow({mode:'closed'}).appendChild(content);
+          document.body.appendChild(host);
+          height=Math.ceil(content.getBoundingClientRect().height)+24;
+        } finally { host.remove(); }
+        content.style.height=`${height}px`;
         const footer=document.createElement('div');
         footer.setAttribute('style','position:absolute;bottom:0;right:0;font:10px "Segoe UI",Arial,sans-serif;color:#354d61;');
-        footer.textContent=`Page : ${index+1}/${pages.length}`;
+        footer.textContent=label;
         content.appendChild(footer);
         const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><foreignObject width="100%" height="100%">${new XMLSerializer().serializeToString(content)}</foreignObject></svg>`;
         const image=new Image();
@@ -677,7 +694,7 @@
         context.drawImage(image,0,0);
         const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
         if (!blob) throw new Error(`Could not encode PNG for report page ${index+1}.`);
-        downloads.push({url:URL.createObjectURL(blob),name:`${printFilenameTitle}-page-${String(index+1).padStart(2,'0')}.png`});
+        downloads.push({url:URL.createObjectURL(blob),name:`${printFilenameTitle}-${index===0 ? 'all-solutions' : 'individual-solutions'}.png`,label});
       }
     } catch (error) {
       for (const download of downloads) URL.revokeObjectURL(download.url);
@@ -685,18 +702,17 @@
     }
     for (const url of pngUrls) URL.revokeObjectURL(url);
     pngUrls.length=0;
-    $('export-downloads').replaceChildren();
+    $('export-report').replaceChildren();
     for (const download of downloads) {
       pngUrls.push(download.url);
-      const link=document.createElement('a');
-      link.href=download.url;
-      link.download=download.name;
-      link.textContent=download.name;
-      link.style.marginRight='12px';
-      $('export-downloads').appendChild(link);
-      link.click();
+      const option=document.createElement('option');
+      option.value=download.url;
+      option.textContent=`${download.label} (PNG)`;
+      option.dataset.filename=download.name;
+      $('export-report').appendChild(option);
     }
-    $('export-status').textContent=`${downloads.length} PNG pages generated. If downloads were blocked, allow multiple downloads or use the links below. Choose Save as PDF in the print dialog.`;
+    $('export-downloads').hidden=false;
+    $('export-status').textContent='Reports ready in Generated reports. Choose Save as PDF in the print dialog.';
   }
   function render() {
     const selected=tasksForSelection(), production=selected.filter(isProduction), valid=production.filter(schedule), invalid=production.length-valid.length;
@@ -818,6 +834,14 @@
     } finally {
       $('export-pdf').disabled=false;
     }
+  });
+  $('download-report').addEventListener('click',()=>{
+    const option=$('export-report').selectedOptions[0];
+    if (!option) return;
+    const link=document.createElement('a');
+    link.href=option.value;
+    link.download=option.dataset.filename;
+    link.click();
   });
   $('business-view').addEventListener('click',()=>{businessView=!businessView;render();});
   $('header-summary').addEventListener('input',event=>{

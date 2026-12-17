@@ -142,14 +142,17 @@ Business-weighted view retains its dollar-return-weighted portfolio calculation.
 Structure progress is shown only for SOL2 with Latest data, never for All or
 other solutions.
 
-**Print / save PDF + PNGs** exports the reporting week's overview and schedule
+**Status Export** exports the reporting week's overview and schedule
 charts for All solutions and each individual solution, regardless of the current
-scope or task filters. Long timelines span multiple report pages. Each page is
-also generated locally as a PNG, with matching content and page numbering,
-before the browser's print dialog opens. Choose Save as PDF for the PDF.
-Allow multiple downloads when prompted; individual PNG download links remain
-on the page if automatic downloads are blocked. No external rendering service
-or upload is used. The browser's own Print command generates only the PDF report.
+scope or task filters. Long timelines span multiple PDF report pages.
+Two PNG reports are generated locally: one cumulative All solutions graph with
+progress numbers, and one image containing all individual solution graphs and
+their numbers together. PNG graphs retain their full timelines without splitting
+into pages; image height expands to fit the content. Select a PNG in
+**Generated reports** and click **Download selected PNG**. The browser's print
+dialog opens after generation; choose Save as PDF for the PDF.
+No external rendering service or upload is used. The browser's own Print command
+generates only the PDF report.
 
 ### Status and fixed dates
 
