@@ -134,7 +134,7 @@ included in the existing PDF report.
 
 ## Task fields
 
-The Project selector includes **All** for cumulative status across all solutions.
+The Project selector defaults to **All** for cumulative status across all solutions.
 In schedule view, its numbers and weekly graph average each solution's percentage
 with equal weight: `(SOL2 + SOL3 + SOL4) / 3`. Within each solution, valid production
 tasks retain equal weight, using the same exclusions as individual views.

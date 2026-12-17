@@ -453,7 +453,7 @@
     return w;
   }
   $('solution').innerHTML = '<option value="__all__">All</option>' + projects.map(p=>`<option value="${escape(p.id)}">${escape(p.label)}</option>`).join('');
-  if (projects.some(p=>p.id==='SOL2')) $('solution').value='SOL2';
+  $('solution').value='__all__';
   function progressBox(label, production, totals=null) {
     const valid=production.filter(schedule), excluded=production.length-valid.length;
     const mean=fn=>totals ? totals[fn===planned?'plan':'act'] : valid.length ? valid.reduce((sum,t)=>sum+fn(t,today,today),0)/valid.length : NaN;

@@ -342,10 +342,12 @@ test('All solutions equally weights solution percentages in numbers and chart da
     task({ 'PLAN END': null }, 'SOL4'),
     task({ TYPE: 'Subtask', STATUS: 'Done' }, 'SOL4')
   ] };
+  $('solution').value = 'SOL2';
   const api = new Function('data', '$', `
     ${slice('  const escape =', '  const checkpointSelect =')}
     const today=date('2026-12-11'), checkpointDate='', businessView=false;
     const projects=[{id:'SOL2'}, {id:'SOL3'}, {id:'SOL4'}];
+    ${slice("  $('solution').innerHTML =", '  function progressBox(')}
     ${slice('  function metrics(', '  function weights()')}
     ${slice('  const tasksForSelection =', '  const projects =')}
     ${slice('  function progressBox(', '  function renderHeader()')}
@@ -357,6 +359,7 @@ test('All solutions equally weights solution percentages in numbers and chart da
     ${slice('  function render() {', '  function renderTaskTable(')}
     return {setCategories,render,tasksForSelection,taskRenders:()=>taskRenders};
   `)(data, $);
+  assert.equal($('solution').value, '__all__');
   api.setCategories();
   api.render();
   assert.equal($('category').disabled, true);
