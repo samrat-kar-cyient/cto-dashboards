@@ -154,7 +154,9 @@ progress numbers, and one image containing all individual solution graphs and
 their numbers together. Both PNGs are 1920 x 1080 (16:9), sized for one widescreen
 PowerPoint slide each. The combined image uses compact, vertically stacked charts;
 full timelines are retained without splitting into pages. Select a PNG in
-**Generated reports** and click **Download selected PNG**. The browser's print
+the ribbon's **Reports** dropdown (**All (PNG)** or **SOL2/3/4**) and click the
+download icon (**Download selected PNG**). The ribbon also uses icons with
+tooltips for **Business view** and **Status Export**. The browser's print
 dialog opens after generation; choose Save as PDF for the PDF.
 No external rendering service or upload is used. The browser's own Print command
 generates only the PDF report.
