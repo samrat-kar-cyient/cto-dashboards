@@ -167,13 +167,13 @@
     <div class="scope-status" id="stats" aria-live="polite"></div>
     <button class="view-button" id="business-view" type="button" aria-pressed="false">Business-weighted view</button>
     <button class="export-button" id="export-pdf" type="button" title="Generates a combined solutions PNG and a cumulative PNG, then opens Print / Save as PDF. Reports remain available in the generated reports dropdown.">Status Export</button>
+    <div id="export-downloads" class="scope-filters" hidden>
+      <div><label for="export-report">Generated reports</label><select id="export-report"></select></div>
+      <button class="view-button" id="download-report" type="button">Download selected PNG</button>
+    </div>
   </div>
   <div id="export-status" class="muted" role="status" aria-live="polite"></div>
   <div id="export-error" class="alert" role="alert" hidden></div>
-  <div id="export-downloads" class="scope-filters" hidden>
-    <div><label for="export-report">Generated reports</label><select id="export-report"></select></div>
-    <button class="view-button" id="download-report" type="button">Download selected PNG</button>
-  </div>
   <div class="business-row" id="business-summary" aria-live="polite"></div>
   <p class="muted" id="business-note"></p>
   <div id="weight-warning" class="alert" hidden role="alert"></div>
