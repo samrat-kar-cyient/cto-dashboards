@@ -147,8 +147,9 @@ charts for All solutions and each individual solution, regardless of the current
 scope or task filters. Long timelines span multiple PDF report pages.
 Two PNG reports are generated locally: one cumulative All solutions graph with
 progress numbers, and one image containing all individual solution graphs and
-their numbers together. PNG graphs retain their full timelines without splitting
-into pages; image height expands to fit the content. Select a PNG in
+their numbers together. Both PNGs are 1920 x 1080 (16:9), sized for one widescreen
+PowerPoint slide each. The combined image uses compact, vertically stacked charts;
+full timelines are retained without splitting into pages. Select a PNG in
 **Generated reports** and click **Download selected PNG**. The browser's print
 dialog opens after generation; choose Save as PDF for the PDF.
 No external rendering service or upload is used. The browser's own Print command

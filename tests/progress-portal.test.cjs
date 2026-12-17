@@ -437,7 +437,7 @@ test('print report includes cumulative and individual charts with the same task 
   }
   assert.equal(calls.length, 4, 'PNG charts use full timelines without pagination');
 });
-test('PNG export populates a reports dropdown and cleans up on encoding failure', async () => {
+test('PNG export produces slide-sized reports in a dropdown and cleans up on encoding failure', async () => {
   const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
   const start = html.indexOf('  const pngUrls='), end = html.indexOf('  function render()', start);
   const elements = new Map(), revoked = [];
@@ -449,7 +449,8 @@ test('PNG export populates a reports dropdown and cleans up on encoding failure'
     });
     return elements.get(id);
   };
-  let encoded = 0, failAt = 0;
+  let encoded = 0, failAt = 0, measuredHeight = 900;
+  const drawings = [];
   class Style { cssText = 'body { color: black; }'; }
   class Media {}
   const document = {
@@ -457,13 +458,15 @@ test('PNG export populates a reports dropdown and cleans up on encoding failure'
     body: { appendChild() {} },
     createElementNS: () => ({
       style: {}, setAttribute() {}, append() {}, appendChild() {},
-      getBoundingClientRect: () => ({ height: 900 })
+      getBoundingClientRect: () => ({ height: measuredHeight })
     }),
     createElement(tag) {
       if (tag === 'canvas') return {
-        getContext: () => ({ scale() {}, drawImage() {} }),
+        getContext: () => ({ fillRect() {}, drawImage(...args) { drawings.push(args.slice(1)); } }),
         toBlob(resolve, mime) {
           assert.equal(mime, 'image/png');
+          assert.equal(this.width, 1920);
+          assert.equal(this.height, 1080);
           encoded++;
           resolve(encoded === failAt ? null : {});
         }
@@ -489,7 +492,14 @@ test('PNG export populates a reports dropdown and cleans up on encoding failure'
   assert.deepEqual($('export-report').children.map(option => option.dataset.filename),
     ['report-W51-all-solutions.png', 'report-W51-individual-solutions.png']);
   assert.equal($('export-downloads').hidden, false);
+  assert.deepEqual(drawings[0], [0, 0, 1920, 1080]);
+  measuredHeight = 1800;
   await generate();
+  const [left, top, width, height] = drawings[2];
+  assert.ok(left > 0 && width < 1920, 'Oversized content is scaled without cropping');
+  assert.equal(top, 0);
+  assert.equal(height, 1080);
+  assert.equal(left * 2 + width, 1920);
   assert.deepEqual(revoked, ['blob:1', 'blob:2']);
   failAt = encoded + 2;
   await assert.rejects(generate, /Could not encode PNG for report page 2/);
