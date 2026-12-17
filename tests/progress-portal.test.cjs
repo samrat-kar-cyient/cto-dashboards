@@ -381,6 +381,97 @@ test('All solutions combines task-weighted numbers and chart data without detail
   }
   assert.equal(api.taskRenders(), 2);
 });
+test('print report includes cumulative and individual charts with the same task exclusions', () => {
+  const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
+  const slice = (start, end) => html.slice(html.indexOf(start), html.indexOf(end, html.indexOf(start)));
+  const makeElement = () => ({
+    innerHTML: '', className: '', children: [], queries: new Map(),
+    appendChild(child) { this.children.push(child); },
+    querySelector(selector) {
+      if (!this.queries.has(selector)) this.queries.set(selector, makeElement());
+      return this.queries.get(selector);
+    }
+  });
+  const report = makeElement(), calls = [];
+  const data = { refreshedAt: '2026-12-11', tasks: [
+    task({ STATUS: 'Done' }),
+    task({ STATUS: 'Not Started', PROGRESS: 0 }, 'SOL3'),
+    task({ TYPE: 'Subtask' }, 'SOL3'),
+    task({ 'PLAN END': null }, 'SOL4')
+  ] };
+  new Function('data', '$', 'document', 'calls', `
+    ${slice('  const escape =', '  const checkpointSelect =')}
+    const today=date('2026-12-11'), checkpointDate='', reportingWeek=weekForDate(today), reportingWeekEnding=today;
+    const projects=['SOL2','SOL3','SOL4'].map(id=>({id,label:id}));
+    ${slice('  function metrics(', '  function weights()')}
+    const weights=()=>({ok:false,entries:[]}), weighted=()=>({});
+    const money=()=>'', returnNote=()=>'', points=pct;
+    ${slice('  const milestoneTargets =', '  const milestonesForSelection =')}
+    ${slice('  function chartHorizon(', '  function chart(')}
+    const chart=(tasks,milestones,element,weeks,width,range)=>calls.push({tasks,milestones,range});
+    ${slice('  function overviewBox(', '  const pngUrls=')}
+    buildPrintReport();
+  `)(data, () => report, { createElement: makeElement }, calls);
+  const overview = report.children[0].querySelector('.schedule-overview').innerHTML;
+  for (const label of ['All solutions', 'SOL2', 'SOL3', 'SOL4']) assert.match(overview, new RegExp(label));
+  assert.equal(calls.length, report.children.length - 1);
+  assert.ok(calls.length >= 4);
+  assert.deepEqual(calls[0].tasks, data.tasks.slice(0, 2));
+  assert.ok(calls[0].milestones.some(m => m.scope.startsWith('SOL2 ·')));
+  for (const solution of ['SOL2', 'SOL3', 'SOL4']) {
+    const index = report.children.findIndex(p => p.innerHTML.includes(`<h2>${solution} · All categories`));
+    assert.ok(index > 0);
+    assert.ok(calls[index - 1].tasks.every(t => t.solution === solution && t.fields.TYPE === 'Production' && t.fields['PLAN END']));
+  }
+});
+test('PNG export generates one download per report page and cleans up on encoding failure', async () => {
+  const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
+  const start = html.indexOf('  const pngUrls='), end = html.indexOf('  function render()', start);
+  const elements = new Map(), revoked = [], clicked = [];
+  const $ = id => {
+    if (!elements.has(id)) elements.set(id, {
+      children: [], textContent: '',
+      replaceChildren() { this.children = []; },
+      appendChild(child) { this.children.push(child); }
+    });
+    return elements.get(id);
+  };
+  $('print-report').children = [1, 2].map(n => ({ cloneNode: () => ({ page: n }) }));
+  let encoded = 0, failAt = 0;
+  class Style { cssText = 'body { color: black; }'; }
+  class Media {}
+  const document = {
+    styleSheets: [{ cssRules: [new Style()] }],
+    createElementNS: () => ({ setAttribute() {}, append() {}, appendChild() {} }),
+    createElement(tag) {
+      if (tag === 'canvas') return {
+        getContext: () => ({ scale() {}, drawImage() {} }),
+        toBlob(resolve, mime) {
+          assert.equal(mime, 'image/png');
+          encoded++;
+          resolve(encoded === failAt ? null : {});
+        }
+      };
+      return { setAttribute() {}, style: {}, click() { clicked.push(this.download); } };
+    }
+  };
+  const generate = new Function('$', 'document', 'CSSStyleRule', 'CSSMediaRule', 'XMLSerializer', 'Image', 'URL', `
+    const printFilenameTitle='report-W51';
+    ${html.slice(start, end)}
+    return generateReportPngs;
+  `)($, document, Style, Media, class { serializeToString() { return '<div />'; } },
+    class { set src(value) { assert.match(value, /^data:image\/svg\+xml/); this.onload(); } },
+    { createObjectURL: () => `blob:${encoded}`, revokeObjectURL: url => revoked.push(url) });
+  await generate();
+  assert.deepEqual(clicked, ['report-W51-page-01.png', 'report-W51-page-02.png']);
+  assert.equal($('export-downloads').children.length, 2);
+  await generate();
+  assert.deepEqual(revoked, ['blob:1', 'blob:2']);
+  failAt = encoded + 2;
+  await assert.rejects(generate, /Could not encode PNG for report page 2/);
+  assert.equal(revoked.at(-1), 'blob:5');
+  assert.equal($('export-downloads').children.length, 2, 'Previous successful downloads remain available');
+});
 test('structure progress counts all task rows, escapes cells and shows only latest SOL2', () => {
   const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
   assert.match(html, /<tbody id="tasks"><\/tbody><\/table><\/div>\s*<details id="orphan-subtasks"[^>]*>[\s\S]*?<\/details>\s*<\/section>\s*<section[^>]*id="structure-section"/);
