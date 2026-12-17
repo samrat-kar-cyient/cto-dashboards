@@ -9,14 +9,17 @@
   * { box-sizing: border-box; }
   [hidden] { display:none !important; }
   body { margin: 0; }
-  header { background:#123253; color:white; padding:8px max(24px, calc((100% - 1440px)/2)); display:flex; align-items:center; gap:16px; flex-wrap:wrap; overflow-x:auto; }
-  .header-actions { display:flex; flex:1 0 100%; align-items:center; gap:8px 12px; flex-wrap:wrap; min-width:0; }
+  header { background:#123253; color:white; padding:8px max(24px, calc((100% - 1440px)/2)); display:flex; align-items:center; gap:10px; overflow-x:auto; }
+  .header-actions { display:flex; flex:none; align-items:center; gap:8px; }
   .header-actions label { color:#e7f2fa; }
   .header-actions .export-button { margin-left:0; }
+  .header-actions button { white-space:nowrap; }
+  .header-actions .scope-filters { flex-wrap:nowrap; }
+  .header-actions .scope-filters select { min-width:0; width:190px; }
   .refresh-date { font-size:13px; font-weight:600; white-space:nowrap; flex:none; }
   .checkpoint-picker { flex:none; margin-left:auto; }
   .checkpoint-picker label { color:#e7f2fa; margin-bottom:3px; }
-  .checkpoint-picker select { min-width:190px; padding:6px 9px; font-size:13px; }
+  .checkpoint-picker select { min-width:0; width:150px; padding:6px 9px; font-size:13px; }
   .checkpoint-state { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; border:0; }
   h1 { font-size:18px; margin:0 0 8px; letter-spacing:-.02em; }
   .header-summary { display:flex; gap:8px; flex:1 1 0; min-width:185px; overflow-x:auto; align-items:stretch; }
@@ -173,7 +176,7 @@
   <div class="header-summary" id="header-summary" aria-label="All projects progress, actual over planned" tabindex="0"></div>
   <div class="checkpoint-picker"><label for="checkpoint-select">Reporting week</label><select id="checkpoint-select"><option value="">Latest data</option></select></div>
   <div class="header-actions">
-    <button class="view-button" id="business-view" type="button" aria-pressed="false">Business-weighted view</button>
+    <button class="view-button" id="business-view" type="button" aria-pressed="false">Business view</button>
     <button class="export-button" id="export-pdf" type="button" title="Generates a combined solutions PNG and a cumulative PNG, then opens Print / Save as PDF. Reports remain available in the generated reports dropdown.">Status Export</button>
     <div id="export-downloads" class="scope-filters" hidden>
       <div><label for="export-report">Generated reports</label><select id="export-report"></select></div>
@@ -445,7 +448,7 @@
       input.setAttribute('aria-invalid',String(!w.entries.find(e=>e.project.id===input.dataset.project)?.valid));
     });
     $('business-view').setAttribute('aria-pressed',String(businessView));
-    $('business-view').textContent=businessView ? 'Schedule view' : 'Business-weighted view';
+    $('business-view').textContent=businessView ? 'Schedule view' : 'Business view';
     return w;
   }
   $('solution').innerHTML = '<option value="__all__">All</option>' + projects.map(p=>`<option value="${escape(p.id)}">${escape(p.label)}</option>`).join('');
