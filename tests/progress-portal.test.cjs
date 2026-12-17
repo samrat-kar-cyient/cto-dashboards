@@ -327,7 +327,61 @@ test('progress status styling is case-insensitive and leaves other statuses neut
   assert.equal(statusClass('Not Started'), '');
   assert.equal(statusClass('constructor'), '');
 });
-test('structure progress counts all task rows, escapes cells and hides historical data', () => {
+test('All solutions combines task-weighted numbers and chart data without detailed tasks', () => {
+  const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
+  const slice = (start, end) => html.slice(html.indexOf(start), html.indexOf(end, html.indexOf(start)));
+  const elements = new Map();
+  const $ = id => {
+    if (!elements.has(id)) elements.set(id, { value: '__all__', innerHTML: '', textContent: '', hidden: false, clientWidth: 1400 });
+    return elements.get(id);
+  };
+  const data = { refreshedAt: '2026-12-11', tasks: [
+    task({ STATUS: 'Done', 'PLAN END': '2026-12-10', 'ACTUAL END': '2026-12-10' }),
+    ...Array.from({ length: 3 }, () => task({ STATUS: 'Not Started', PROGRESS: 0 }, 'SOL3')),
+    task({ 'PLAN END': null }, 'SOL4'),
+    task({ TYPE: 'Subtask', STATUS: 'Done' }, 'SOL4')
+  ] };
+  const api = new Function('data', '$', `
+    ${slice('  const escape =', '  const checkpointSelect =')}
+    const today=date('2026-12-11'), checkpointDate='', businessView=false;
+    const projects=[{id:'SOL2'}, {id:'SOL3'}, {id:'SOL4'}];
+    ${slice('  const tasksForSelection =', '  const projects =')}
+    ${slice('  function progressBox(', '  function renderHeader()')}
+    ${slice('  const milestoneTargets =', '  const taskFilters =')}
+    ${slice('  function chartHorizon(', '  function overviewBox(')}
+    let taskRenders=0;
+    const renderBusiness=()=>({}), weighted=()=>({});
+    const renderTaskTable=()=>taskRenders++, renderStructureProgress=()=>{};
+    ${slice('  function render() {', '  function renderTaskTable(')}
+    return {setCategories,render,tasksForSelection,taskRenders:()=>taskRenders};
+  `)(data, $);
+  api.setCategories();
+  api.render();
+  assert.equal($('category').disabled, true);
+  assert.equal($('task-section').hidden, true);
+  assert.equal(api.taskRenders(), 0);
+  assert.equal(api.tasksForSelection().length, 6);
+  // Four valid production tasks: one complete and three at zero, not a mean of project percentages.
+  assert.match($('stats').innerHTML, /All solutions/);
+  assert.match($('stats').innerHTML, /Actual est\.<\/span><b>25\.0%/);
+  assert.match($('stats').innerHTML, /Planned<\/span><b>62\.5%/);
+  assert.match($('stats').innerHTML, /1 excluded/);
+  assert.match($('weeks').innerHTML, /Current week[\s\S]*Planned 62\.5%[\s\S]*Actual estimate 25\.0%/);
+  assert.match($('chart').innerHTML, /Actual estimate 25\.0%/);
+  assert.match($('milestones').innerHTML, /SOL2 · Radiator/);
+  assert.match($('milestones').innerHTML, /SOL3 · All levels/);
+  assert.match($('milestones').innerHTML, /SOL4 · 2D/);
+  for (const solution of ['SOL3', 'SOL2', '__all__']) {
+    $('solution').value = solution;
+    api.setCategories();
+    api.render();
+    assert.equal($('task-section').hidden, solution === '__all__');
+    assert.equal($('category').disabled, solution === '__all__');
+    assert.ok(api.tasksForSelection().every(t => solution === '__all__' || t.solution === solution));
+  }
+  assert.equal(api.taskRenders(), 2);
+});
+test('structure progress counts all task rows, escapes cells and shows only latest SOL2', () => {
   const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
   assert.match(html, /<tbody id="tasks"><\/tbody><\/table><\/div>\s*<details id="orphan-subtasks"[^>]*>[\s\S]*?<\/details>\s*<\/section>\s*<section[^>]*id="structure-section"/);
   const start = html.indexOf('  function renderStructureProgress() {');
@@ -338,20 +392,23 @@ test('structure progress counts all task rows, escapes cells and hides historica
     const pct = value => (value * 100).toFixed(1) + '%';
     const statusClass = () => '';
     ${html.slice(start, end)}
-    renderStructureProgress();
+    return renderStructureProgress;
   `);
   const snapshot = { structures: ['Frame <A>', 'Other'], rows: [
     { contribution: true, cells: ['Contribution', null, 0.1, 0.9] },
     { contribution: false, cells: ['First <task>', 'Stage', ' DONE ', null] },
     { contribution: false, cells: ['Second', 'Stage', '', 'In Progress'] }
   ] };
-  function run(data, date = '') {
+  function run(data, date = '', solution = 'SOL2') {
     const elements = new Map();
     const element = id => {
       if (!elements.has(id)) elements.set(id, { hidden: true, textContent: '', innerHTML: '' });
       return elements.get(id);
     };
-    render({ STRUCTURE_PROGRESS: data }, element, date);
+    element('solution').value = solution;
+    const update = render({ STRUCTURE_PROGRESS: data }, element, date);
+    update();
+    element.update = update;
     return element;
   }
   const element = run(snapshot);
@@ -363,6 +420,15 @@ test('structure progress counts all task rows, escapes cells and hides historica
   assert.match(element('structure-rows').innerHTML, /First &lt;task>/);
   assert.equal(element('structure-table-wrap').hidden, false);
   assert.equal(run(snapshot, '2026-12-11')('structure-section').hidden, true);
+  for (const solution of ['SOL3', 'SOL4', '__all__']) {
+    element('solution').value = solution;
+    element.update();
+    assert.equal(element('structure-section').hidden, true);
+    assert.equal(run(snapshot, '', solution)('structure-section').hidden, true);
+  }
+  element('solution').value = 'SOL2';
+  element.update();
+  assert.equal(element('structure-section').hidden, false);
   const invalid = run({ structures: ['Frame'], rows: [{ contribution: false, cells: [] }] });
   assert.equal(invalid('structure-error').hidden, false);
   assert.equal(invalid('structure-table-wrap').hidden, true);

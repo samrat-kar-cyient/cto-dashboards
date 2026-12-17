@@ -123,7 +123,7 @@ workbooks are never deployed.
 
 ## Structure progress
 
-The latest portal view includes the Excel table from
+The latest SOL2 portal view includes the Excel table from
 `structure-progress.xlsx`, independently of the task filters. The workbook
 must contain one table whose first two columns are `Tasks` and `Stage`, followed
 by the structure columns. The `Contribution` row is displayed but excluded
@@ -133,6 +133,14 @@ formula, which covers only part of the table. The structure section is not
 included in the existing PDF report.
 
 ## Task fields
+
+The Project selector includes **All** for cumulative status across all solutions.
+In schedule view, its numbers and weekly graph equally weight all valid
+production tasks across solutions, using the same exclusions as individual views.
+The category selector is disabled and detailed tasks are hidden in this view.
+Business-weighted view retains its dollar-return-weighted portfolio calculation.
+Structure progress is shown only for SOL2 with Latest data, never for All or
+other solutions.
 
 ### Status and fixed dates
 

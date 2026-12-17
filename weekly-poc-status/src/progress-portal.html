@@ -183,7 +183,7 @@
     <div class="milestones" id="milestones"></div>
     <div class="method">Schedule progress follows equally weighted production tasks' working-day schedules; informational subtasks and invalid schedules are excluded. Business view averages each project's overall progress using its dollar-return share, independent of scope filters. Contributions are percentage points of portfolio completion, not a project's intrinsic completion. Actual history is estimated from current status and dates, not saved history. Dollar returns are saved locally in this browser; no workbook edits or uploads.</div>
   </section>
-  <section class="section card">
+  <section class="section card" id="task-section">
     <div class="section-head"><div><h2>Detailed tasks</h2><p class="muted" id="task-count" aria-live="polite"></p></div></div>
     <div class="task-filters">
       <div><label for="task-status">Status</label><select id="task-status"></select></div>
@@ -355,7 +355,7 @@
   const assignee = t => String(t.fields['PROD ASSIGNEE'] || '').trim() || 'Unassigned';
   const pocAssignee = t => String(t.fields['POC ASSIGNEE'] || '').trim() || 'Unassigned';
   const filterKey = value => String(value).trim().toLowerCase();
-  const tasksForSelection = () => data.tasks.filter(t => t.solution === $('solution').value && ($('category').value === '__all__' || category(t) === $('category').value));
+  const tasksForSelection = () => data.tasks.filter(t => $('solution').value === '__all__' || (t.solution === $('solution').value && ($('category').value === '__all__' || category(t) === $('category').value)));
   const projects = Array.isArray(data.projects) ? data.projects : [...new Set(data.tasks.map(t=>t.solution))].map(id=>({id,label:id,categoryLabel:({SOL2:'Structure',SOL3:'Level',SOL4:'2D / 3D'})[id] || 'Category'}));
   const storageKey='cto-weekly-status-dollar-returns-v1';
   const defaultReturns={SOL2:'28799',SOL3:'31360',SOL4:'93333'};
@@ -417,7 +417,7 @@
     $('business-view').textContent=businessView ? 'Schedule view' : 'Business-weighted view';
     return w;
   }
-  $('solution').innerHTML = projects.map(p=>`<option value="${escape(p.id)}">${escape(p.label)}</option>`).join('');
+  $('solution').innerHTML = '<option value="__all__">All</option>' + projects.map(p=>`<option value="${escape(p.id)}">${escape(p.label)}</option>`).join('');
   if (projects.some(p=>p.id==='SOL2')) $('solution').value='SOL2';
   function progressBox(label, production) {
     const valid=production.filter(schedule), excluded=production.length-valid.length;
@@ -439,11 +439,12 @@
     {solution:'SOL4', id:'M2', date:'2027-02-28', scope:'3D', categories:['3d','2d-3d']}
   ];
   const milestonesForSelection = () => milestoneTargets.filter(m =>
-    m.solution === $('solution').value &&
+    ($('solution').value === '__all__' || m.solution === $('solution').value) &&
     ($('category').value === '__all__' || m.categories === null || m.categories.includes($('category').value.trim().toLowerCase()))
-  );
+  ).map(m => $('solution').value === '__all__' ? {...m,scope:`${m.solution} · ${m.scope}`} : m);
   function setCategories() {
     const sol = $('solution').value;
+    $('category').disabled = sol === '__all__';
     $('category-label').textContent = projects.find(p=>p.id===sol)?.categoryLabel || 'Category';
     const categories = [...new Set(data.tasks.filter(t => t.solution === sol).map(category))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
     $('category').innerHTML = '<option value="__all__">All categories</option>' + categories.map(c=>`<option value="${escape(c)}">${escape(c)}</option>`).join('');
@@ -635,14 +636,17 @@
   }
   function render() {
     const selected=tasksForSelection(), production=selected.filter(isProduction), valid=production.filter(schedule), invalid=production.length-valid.length;
+    const allSolutions=$('solution').value==='__all__', selectionLabel=allSolutions ? 'All solutions' : $('solution').value;
+    $('task-section').hidden=allSolutions;
+    renderStructureProgress();
     const refreshed=date(String(checkpointDate || data.refreshedAt || '').slice(0,10));
     const refreshWeek=refreshed ? `${addDays(refreshed,3-((refreshed.getDay()+6)%7)).getFullYear()}-W${String(isoWeek(refreshed)).padStart(2,'0')}` : 'unavailable';
     $('refresh-date').textContent=refreshed ? `${checkpointDate ? 'Checkpoint' : 'Refreshed'}: ${fmt(refreshed)} · ${refreshWeek}` : 'Refresh date and week unavailable';
     $('warning').hidden=!invalid;
     $('warning').textContent=`${invalid} production task${invalid===1?' has':'s have'} missing, invalid or broken planned dates. Excluded from both chart lines and progress percentages; see task details. Fix these dates in the workbook and refresh.`;
     const w=renderBusiness(), portfolio=weighted(today,w);
-    $('stats').innerHTML=businessView ? valueBox('Business portfolio',portfolio.act,portfolio.plan) : progressBox($('category').value==='__all__' ? $('solution').value : `${$('solution').value} · ${$('category').value}`,production);
-    $('chart-subtitle').textContent=`${$('solution').value} · ${$('category').value==='__all__'?'All categories':$('category').value} · Week ending Friday`;
+    $('stats').innerHTML=businessView ? valueBox('Business portfolio',portfolio.act,portfolio.plan) : progressBox($('category').value==='__all__' ? selectionLabel : `${selectionLabel} · ${$('category').value}`,production);
+    $('chart-subtitle').textContent=`${selectionLabel} · ${$('category').value==='__all__'?'All categories':$('category').value} · Week ending Friday`;
     const milestones = milestonesForSelection();
     $('milestones').innerHTML = milestones.map(m=>`<div class="milestone-card"><strong>${escape(m.id)} · ${escape(fmt(date(m.date)))}</strong>${escape(m.scope)}</div>`).join('') || '<p class="muted">No milestones for this category.</p>';
     chart(valid,milestones);
@@ -658,7 +662,7 @@
         $('weeks').innerHTML='';
       }
     }
-    renderTaskTable(selected);
+    if (!allSolutions) renderTaskTable(selected);
   }
   function renderTaskTable(selected=tasksForSelection()) {
     const query=$('search').value.toLowerCase().trim();
@@ -699,8 +703,8 @@
     $('orphan-subtask-list').innerHTML=orphans.map(subtaskItem).join('');
   }
   function renderStructureProgress() {
-    if (checkpointDate) return;
-    $('structure-section').hidden = false;
+    $('structure-section').hidden = !!checkpointDate || $('solution').value !== 'SOL2';
+    if ($('structure-section').hidden) return;
     const snapshot = window.STRUCTURE_PROGRESS;
     if (!snapshot || !Array.isArray(snapshot.structures) || !snapshot.structures.length ||
         snapshot.structures.some(name => typeof name !== 'string' || !name.trim()) ||
@@ -751,7 +755,7 @@
   window.addEventListener('afterprint',restorePrintTitle);
   let resizeFrame;
   window.addEventListener('resize',()=>{cancelAnimationFrame(resizeFrame);resizeFrame=requestAnimationFrame(render);});
-  renderHeader(); setCategories(); syncTaskFilters(); render(); renderStructureProgress();
+  renderHeader(); setCategories(); syncTaskFilters(); render();
 })();
 </script>
 </body>
