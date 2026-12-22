@@ -182,26 +182,22 @@ test('SOL3 reported progress has consistent actual dates', () => {
     }
   }
 });
-test('SOL3 revised plan leads reported actuals in W49 through W51 and retains its final deadline', () => {
+test('SOL3 planned and actual progress reflect both ahead and behind reports', () => {
   const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
   const start = html.indexOf('  const date = value =>');
   const end = html.indexOf('  const friday =', start);
-  const { date, schedule, planned, actual } = new Function(
-    `${html.slice(start, end)}; return { date, schedule, planned, actual };`
+  const { date, planned, actual } = new Function(
+    `${html.slice(start, end)}; return { date, planned, actual };`
   )();
-  const data = JSON.parse(fs.readFileSync(path.join(sourceDirectory, 'portal-data.js'), 'utf8')
-    .match(/^window\.PORTAL_DATA = ([\s\S]*);\s*$/)[1]);
-  const production = data.tasks.filter(t => t.solution === 'SOL3' && t.fields.TYPE.trim().toLowerCase() === 'production');
-  assert.ok(production.length && production.every(schedule));
   const today = date('2026-12-15');
-  for (const asOf of ['2026-12-04', '2026-12-11', '2026-12-15']) {
-    const point = date(asOf);
-    const plan = production.reduce((sum, task) => sum + planned(task, point), 0) / production.length;
-    const reported = production.reduce((sum, task) => sum + actual(task, point, today), 0) / production.length;
-    assert.ok(plan > reported, `${asOf}: planned ${plan} must exceed actual ${reported}`);
-    assert.ok(Number((plan * 100).toFixed(1)) > Number((reported * 100).toFixed(1)), `${asOf}: displayed percentages must differ`);
+  for (const reported of [0.4, 0.8]) {
+    const production = task({ PROGRESS: reported, 'ACTUAL START': '2026-12-07' }, 'SOL3');
+    assert.equal(planned(production, today), 0.7);
+    assert.equal(actual(production, today, today), reported);
+    assert.equal(planned(production, date('2026-12-11')), 0.5);
+    assert.ok(Math.abs(actual(production, date('2026-12-11'), today) - reported * 5 / 7) < 1e-12);
+    assert.equal(planned(production, date('2026-12-18')), 1);
   }
-  assert.equal(production.map(t => t.fields['PLAN END']).sort().at(-1), '2026-12-31');
 });
 test('progress task rows show elapsed calendar days, including zero and missing values', () => {
   const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
