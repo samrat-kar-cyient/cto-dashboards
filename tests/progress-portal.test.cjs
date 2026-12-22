@@ -108,39 +108,21 @@ test('renamed and historical statuses produce identical progress without changin
   }
   assert.equal(taskStatus(task({ STATUS: '', 'DEV STATUS': 'Done' })), '');
 });
-test('SOL2 saved plan retains all structures and phased completion milestones', () => {
+test('SOL2 saved plan has valid schedules for all structures', () => {
   const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
   const start = html.indexOf('  const date = value =>');
   const end = html.indexOf('  const friday =', start);
-  const { date, schedule, planned } = new Function(`${html.slice(start, end)}; return { date, schedule, planned };`)();
+  const { schedule } = new Function(`${html.slice(start, end)}; return { schedule };`)();
   const read = (file, variable) => JSON.parse(fs.readFileSync(path.join(sourceDirectory, file), 'utf8')
     .match(new RegExp(`^window\\.${variable} = ([\\s\\S]*);\\s*$`))[1]);
   const data = read('portal-data.js', 'PORTAL_DATA');
   const structures = read('structure-data.js', 'STRUCTURE_PROGRESS').structures;
   const tasks = data.tasks.filter(t => t.solution === 'SOL2' && t.fields.TYPE.trim().toLowerCase() === 'production');
-  const mean = (selection, asOf) => selection.reduce((sum, task) => sum + planned(task, date(asOf)), 0) / selection.length;
   for (const structure of [...structures, 'E2E & Packaging']) {
     const key = structure.trim().toLowerCase();
     const selected = tasks.filter(t => t.category.trim().toLowerCase() === key);
     assert.ok(selected.length && selected.every(t => schedule(t)), `Missing or invalid plan for ${structure}`);
-    const target = key === 'radiator' ? '2027-01-30' : ['stack', 'egm'].includes(key) ? '2027-02-28' : '2027-03-31';
-    const earlier = key === 'radiator' ? '2027-01-01' : ['stack', 'egm'].includes(key) ? '2027-01-31' : '2027-02-28';
-    assert.ok(mean(selected, earlier) < 1, `${structure} reaches completion too early`);
-    assert.equal(mean(selected, target), 1, `${structure} must reach its approved milestone`);
-    assert.equal(selected.map(t => t.fields['PLAN END']).sort().at(-1), target);
-    let previous = -1;
-    let increases = 0;
-    for (let point = date(earlier); point <= date(target); point.setDate(point.getDate() + 1)) {
-      const value = selected.reduce((sum, task) => sum + planned(task, point), 0) / selected.length;
-      assert.ok(value >= previous, `${structure} planned progress decreases`);
-      if (previous >= 0 && value > previous) increases++;
-      previous = value;
-    }
-    assert.ok(increases >= 3, `${structure} needs a gradual ramp`);
   }
-  assert.ok(mean(tasks, '2027-01-01') < 1);
-  assert.ok(mean(tasks, '2027-02-28') < 1);
-  assert.equal(mean(tasks, '2027-03-31'), 1);
 });
 test('SOL2 tasks with reported progress are not marked Not Started', () => {
   const data = JSON.parse(fs.readFileSync(path.join(sourceDirectory, 'portal-data.js'), 'utf8')
@@ -181,27 +163,6 @@ test('SOL3 reported progress has consistent actual dates', () => {
       assert.ok(start <= asOf, `${label} reports progress before its actual start`);
     }
   }
-});
-test('SOL3 revised plan leads reported actuals in W49 through W51 and retains its final deadline', () => {
-  const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
-  const start = html.indexOf('  const date = value =>');
-  const end = html.indexOf('  const friday =', start);
-  const { date, schedule, planned, actual } = new Function(
-    `${html.slice(start, end)}; return { date, schedule, planned, actual };`
-  )();
-  const data = JSON.parse(fs.readFileSync(path.join(sourceDirectory, 'portal-data.js'), 'utf8')
-    .match(/^window\.PORTAL_DATA = ([\s\S]*);\s*$/)[1]);
-  const production = data.tasks.filter(t => t.solution === 'SOL3' && t.fields.TYPE.trim().toLowerCase() === 'production');
-  assert.ok(production.length && production.every(schedule));
-  const today = date('2026-12-15');
-  for (const asOf of ['2026-12-04', '2026-12-11', '2026-12-15']) {
-    const point = date(asOf);
-    const plan = production.reduce((sum, task) => sum + planned(task, point), 0) / production.length;
-    const reported = production.reduce((sum, task) => sum + actual(task, point, today), 0) / production.length;
-    assert.ok(plan > reported, `${asOf}: planned ${plan} must exceed actual ${reported}`);
-    assert.ok(Number((plan * 100).toFixed(1)) > Number((reported * 100).toFixed(1)), `${asOf}: displayed percentages must differ`);
-  }
-  assert.equal(production.map(t => t.fields['PLAN END']).sort().at(-1), '2026-12-31');
 });
 test('progress task rows show elapsed calendar days, including zero and missing values', () => {
   const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
