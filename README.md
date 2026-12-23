@@ -158,12 +158,17 @@ other solutions.
 **Status Export** exports the reporting week's overview and schedule
 charts for All solutions and each individual solution, regardless of the current
 scope or task filters. Long timelines span multiple PDF report pages.
-Two PNG reports are generated locally: one cumulative All solutions graph with
-progress numbers, and one image containing all individual solution graphs and
-their numbers together. Both PNGs are 1920 x 1080 (16:9), sized for one widescreen
+Three PNG reports are generated locally: one cumulative All solutions graph with
+progress numbers, one image containing all individual solution graphs and
+their numbers together, and a production schedule and business values table.
+The table compares the previous and current ISO weeks: planned targets are as
+of each Friday, while the current actual is estimated as of the reporting date.
+Business figures are weighted contributions in percentage points using the
+entered dollar returns; all current master-workbook milestone dates are listed.
+All PNGs are 1920 x 1080 (16:9), sized for one widescreen
 PowerPoint slide each. The combined image uses compact, vertically stacked charts;
 full timelines are retained without splitting into pages. Select a PNG in
-the ribbon's **Reports** dropdown (**All (PNG)** or **SOL2/3/4**) and click the
+the ribbon's **Reports** dropdown (**All (PNG)**, **SOL2/3/4**, or **Tables**) and click the
 download icon (**Download selected PNG**). The ribbon also uses icons with
 tooltips for **Business view** and **Status Export**. The browser's print
 dialog opens after generation; choose Save as PDF for the PDF.

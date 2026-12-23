@@ -481,7 +481,7 @@ test('print report includes cumulative and individual charts with the same task 
   const pngReport = makeElement();
   calls.length = 0;
   buildReport(pngReport, true);
-  assert.equal(pngReport.children.length, 2, 'One cumulative image and one combined image');
+  assert.equal(pngReport.children.length, 3, 'Cumulative, combined, and tables images');
   assert.match(pngReport.children[0].innerHTML, /All solutions · All categories/);
   assert.match(pngReport.children[0].innerHTML, /Actual estimate: 40\.0%/);
   assert.match(pngReport.children[0].innerHTML, /Planned: 66\.7%/);
@@ -491,7 +491,47 @@ test('print report includes cumulative and individual charts with the same task 
   for (const [index, solution] of ['SOL2', 'SOL3', 'SOL4'].entries()) {
     assert.match(individual[index].innerHTML, new RegExp(`<h2>${solution} · All categories`));
   }
+  assert.match(pngReport.children[2].innerHTML, /Production schedule and business values/);
   assert.equal(calls.length, 4, 'PNG charts use full timelines without pagination');
+});
+test('table PNG uses Friday targets, current estimates, weighted contributions and all milestones', () => {
+  const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
+  const slice = (start, end) => html.slice(html.indexOf(start), html.indexOf(end, html.indexOf(start)));
+  const data = { tasks: ['SOL2', 'SOL3', 'SOL4'].map(id => task({
+    STATUS: 'In Progress', PROGRESS: 0.4, 'PLAN START': '2026-12-21', 'PLAN END': '2026-12-25'
+  }, id)) };
+  const returns = { SOL2: '100', SOL3: '200', SOL4: '100' };
+  const projects = ['SOL2', 'SOL3', 'SOL4'].map(id => ({ id, label: id }));
+  const milestoneTargets = [
+    { solution: 'SOL2', id: 'M1', date: '2027-01-30' },
+    { solution: 'SOL2', id: 'M2', date: '2027-02-28' },
+    { solution: 'SOL3', id: 'M1', date: '2026-12-30' }
+  ];
+  const build = new Function('data', 'returns', 'projects', 'milestoneTargets', 'document', `
+    ${slice('  const escape =', '  const checkpointSelect =')}
+    const today=date('2026-12-23'), reportingWeekEnding=addDays(weekForDate(today).start,4);
+    ${slice('  function metrics(', '  const points=')}
+    const money=n=>Number.isFinite(n) ? '$'+n.toFixed(2) : 'Unavailable';
+    ${slice('  function buildTablesReport()', '  function buildPrintReport(')}
+    return buildTablesReport;
+  `)(data, returns, projects, milestoneTargets, { createElement: () => ({}) });
+  let result = build().innerHTML;
+  assert.match(result, /2026 · Week 51[\s\S]*2026 · Week 52/);
+  assert.match(result, /<td class="actual">0\.0%<\/td><td>0\.0%<\/td><td class="actual">40\.0%<\/td><td>100\.0%<\/td>/);
+  assert.match(result, /SOL2<\/strong><span class="business-value">\$100\.00<\/span><\/td><td class="actual">10\.0<\/td><td>25\.0<\/td>/);
+  assert.match(result, /SOL3<\/strong><span class="business-value">\$200\.00<\/span><\/td><td class="actual">20\.0<\/td><td>50\.0<\/td>/);
+  assert.match(result, /M1: 30 Jan 2027<br>M2: 28 Feb 2027/);
+  assert.match(result, /Overall Progress[\s\S]*40\.0<\/td><td>100\.0<\/td>/);
+  assert.match(result, /Actual progress is estimated as of 23 Dec 2026/);
+  returns.SOL2 = 'invalid';
+  result = build().innerHTML;
+  assert.match(result, /Business table unavailable\. Enter a finite/);
+  assert.match(result, /<td class="actual">—<\/td><td>—<\/td>/);
+  returns.SOL2 = '100';
+  data.tasks[2].fields['PLAN END'] = null;
+  result = build().innerHTML;
+  assert.match(result, /1 production task\(s\) excluded for invalid schedules/);
+  assert.match(result, /Business table unavailable\. Business progress unavailable/);
 });
 test('PNG export produces slide-sized reports in a dropdown and cleans up on encoding failure', async () => {
   const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
@@ -537,7 +577,7 @@ test('PNG export produces slide-sized reports in a dropdown and cleans up on enc
     const printFilenameTitle='report-W51';
     const buildPrintReport=(report,png)=>{
       if (!png) throw new Error('Expected PNG layout');
-      report.children=[1,2].map(n=>({cloneNode:()=>({page:n})}));
+      report.children=[1,2,3].map(n=>({cloneNode:()=>({page:n})}));
     };
     ${html.slice(start, end)}
     return generateReportPngs;
@@ -546,21 +586,21 @@ test('PNG export produces slide-sized reports in a dropdown and cleans up on enc
     { createObjectURL: () => `blob:${encoded}`, revokeObjectURL: url => revoked.push(url) });
   await generate();
   assert.deepEqual($('export-report').children.map(option => option.dataset.filename),
-    ['report-W51-all-solutions.png', 'report-W51-individual-solutions.png']);
+    ['report-W51-all-solutions.png', 'report-W51-individual-solutions.png', 'report-W51-tables.png']);
   assert.equal($('export-downloads').hidden, false);
   assert.deepEqual(drawings[0], [0, 0, 1920, 1080]);
   measuredHeight = 1800;
   await generate();
-  const [left, top, width, height] = drawings[2];
+  const [left, top, width, height] = drawings[3];
   assert.ok(left > 0 && width < 1920, 'Oversized content is scaled without cropping');
   assert.equal(top, 0);
   assert.equal(height, 1080);
   assert.equal(left * 2 + width, 1920);
-  assert.deepEqual(revoked, ['blob:1', 'blob:2']);
-  failAt = encoded + 2;
-  await assert.rejects(generate, /Could not encode PNG for report page 2/);
-  assert.equal(revoked.at(-1), 'blob:5');
-  assert.equal($('export-report').children.length, 2, 'Previous successful reports remain available');
+  assert.deepEqual(revoked, ['blob:1', 'blob:2', 'blob:3']);
+  failAt = encoded + 3;
+  await assert.rejects(generate, /Could not encode PNG for report page 3/);
+  assert.deepEqual(revoked.slice(-2), ['blob:7', 'blob:8']);
+  assert.equal($('export-report').children.length, 3, 'Previous successful reports remain available');
 });
 test('structure progress counts all task rows, escapes cells and shows only latest SOL2', () => {
   const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
