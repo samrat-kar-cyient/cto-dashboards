@@ -37,6 +37,28 @@ function Get-CalculationMode([string]$path) {
 try {
     New-Item -ItemType Directory -Path $src | Out-Null
     Copy-Item -LiteralPath (Join-Path $root 'weekly-poc-status\src\refresh-portal.ps1') -Destination $src
+    $tokens = $null; $parseErrors = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $src 'refresh-portal.ps1'), [ref]$tokens, [ref]$parseErrors)
+    if ($parseErrors.Count) { throw 'Refresh script syntax errors.' }
+    $function = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Get-TestingMilestone' }, $true)
+    Invoke-Expression $function.Extent.Text
+    $targets = @(
+        [pscustomobject]@{ solution = 'SOL2'; id = 'M1'; date = '2027-01-30'; categories = @('radiator') },
+        [pscustomobject]@{ solution = 'SOL2'; id = 'M2'; date = '2027-02-28'; categories = @('stack', 'egm') },
+        [pscustomobject]@{ solution = 'SOL2'; id = 'M3'; date = '2027-03-31'; categories = $null }
+    )
+    if ((Get-TestingMilestone $targets 'SOL2' 'EGM' '').id -ne 'M2' -or
+        (Get-TestingMilestone $targets 'SOL2' 'EGM' 'Milestone: M3').id -ne 'M3' -or
+        (Get-TestingMilestone $targets 'SOL2' 'Other' '').id -ne 'M3' -or
+        $null -ne (Get-TestingMilestone $targets 'SOL3' 'L1' '')) {
+        throw 'Testing tasks did not resolve the intended milestone.'
+    }
+    $invalidMilestoneReported = $false
+    try { Get-TestingMilestone $targets 'SOL2' 'EGM' 'Milestone: missing' } catch {
+        if ($_.Exception.Message -notmatch 'unknown or ambiguous milestone') { throw }
+        $invalidMilestoneReported = $true
+    }
+    if (-not $invalidMilestoneReported) { throw 'Unknown testing milestone was not reported.' }
     $excel = New-Object -ComObject Excel.Application
     $excel.Visible = $false
     $excel.DisplayAlerts = $false
@@ -45,11 +67,11 @@ try {
     $book = $excel.Workbooks.Add()
     $sheet = $book.Worksheets.Item(1)
     $sheet.Name = 'ALPHA-Tasks'
-    $headers = @('TYPE','DETAILS','STATUS','PROGRESS','PLAN START','PLAN END','PLANNED ELAPSED DAYS','ACTUAL START','ACTUAL END','OWN_TOOL','MCP','SKILLS','PROD ASSIGNEE','POC ASSIGNEE')
+    $headers = @('TYPE','DETAILS','STATUS','PROGRESS','PLAN START','PLAN END','PLANNED ELAPSED DAYS','ACTUAL START','ACTUAL END','OWN_TOOL','MCP','SKILLS','PROD ASSIGNEE','POC ASSIGNEE','NOTES')
     for ($column = 1; $column -le $headers.Count; $column++) { Set-Text $sheet 1 $column $headers[$column-1] }
     $cases = @(
         @{ status = ' DONE '; end = $monday.AddDays(-7); formula = $true; change = $false },
-        @{ status = 'In Progress'; end = $monday; formula = $true; change = $true },
+        @{ status = 'In Progress'; end = $monday; formula = $true; change = $true; details = 'Milestone testing'; notes = 'Milestone: M4' },
         @{ status = 'SME_CHECK'; end = $monday.AddDays(-1); change = $true },
         @{ status = 'Not Started'; end = $monday.AddDays(1); formula = $true; change = $false },
         @{ status = ''; end = $monday.AddDays(-2); change = $true },
@@ -58,14 +80,14 @@ try {
         @{ status = 'In Progress'; end = $monday.AddDays(-3); type = 'Subtask'; change = $true },
         @{ status = 'In Progress'; end = $null; blankFormula = $true; change = $false },
         @{ status = 'In Progress'; end = $monday.AddDays(-5); textDate = $true; change = $true },
-        @{ status = 'In Progress'; end = $monday.AddHours(18); change = $true },
+        @{ status = 'In Progress'; end = $monday.AddHours(18); change = $false; details = 'Milestone validation'; notes = 'Milestone: M3' },
         @{ status = 'In Progress'; end = $monday.AddDays(-6); change = $true }
     )
     for ($i = 0; $i -lt $cases.Count; $i++) {
         $row = $i + 2
         $case = $cases[$i]
         Set-Text $sheet $row 1 $(if ($case.type) { $case.type } else { 'Production' })
-        Set-Text $sheet $row 2 "Fixture task $row"
+        Set-Text $sheet $row 2 $(if ($case.details) { $case.details } else { "Fixture task $row" })
         Set-Text $sheet $row 3 $case.status
         Set-Number $sheet $row 4 0
         Set-Number $sheet $row 5 $monday.AddDays(-20).ToOADate()
@@ -76,9 +98,10 @@ try {
         elseif ($case.end) { Set-Number $sheet $row 6 $case.end.ToOADate() }
         $sheet.Cells.Item($row, 7).Formula = "=IF(OR(NOT(ISNUMBER(E$row)),NOT(ISNUMBER(F$row))),`"`",F$row-E$row)"
         Set-Text $sheet $row 13 'Fixture'
+        if ($case.notes) { Set-Text $sheet $row 15 $case.notes }
     }
     $sheet.Cells.Item(1, 5).EntireColumn.NumberFormat = 'yyyy-mm-dd'
-    $table = $sheet.ListObjects.Add(1, $sheet.Range('A1:N12'), $null, 1)
+    $table = $sheet.ListObjects.Add(1, $sheet.Range('A1:O12'), $null, 1)
     $table.Name = 'AlphaTasks'
     $null = $table.Range.AutoFilter(3, 'In Progress')
     $sheet.Rows.Item(12).Hidden = $true
@@ -89,25 +112,33 @@ try {
     $milestoneSheet.Name = 'Milestones'
     $milestoneHeaders = @('Solution', 'ID', 'Date', 'Scope', 'Categories')
     for ($column = 1; $column -le $milestoneHeaders.Count; $column++) { Set-Text $milestoneSheet 1 $column $milestoneHeaders[$column-1] }
-    Set-Text $milestoneSheet 2 1 'ALPHA'
+    Set-Text $milestoneSheet 2 1 'ALPHA-Tasks'
     Set-Text $milestoneSheet 2 2 'M1'
     Set-Number $milestoneSheet 2 3 ([datetime]'2027-01-30').ToOADate()
     Set-Text $milestoneSheet 2 4 'All'
-    Set-Text $milestoneSheet 3 1 'ALPHA'
+    Set-Text $milestoneSheet 3 1 'ALPHA-Tasks'
     Set-Text $milestoneSheet 3 2 'M2'
     $milestoneSheet.Cells.Item(3, 3).NumberFormat = '@'
     Set-Text $milestoneSheet 3 3 '2027-02-20'
     Set-Text $milestoneSheet 3 4 'Selected'
     Set-Text $milestoneSheet 3 5 ' Frame, Other '
     $milestoneSheet.Rows.Item(3).Hidden = $true
+    Set-Text $milestoneSheet 4 1 'ALPHA-Tasks'
+    Set-Text $milestoneSheet 4 2 'M3'
+    Set-Number $milestoneSheet 4 3 $monday.AddDays(1).ToOADate()
+    Set-Text $milestoneSheet 4 4 'Near'
+    Set-Text $milestoneSheet 5 1 'ALPHA-Tasks'
+    Set-Text $milestoneSheet 5 2 'M4'
+    Set-Number $milestoneSheet 5 3 $friday.AddDays(14).ToOADate()
+    Set-Text $milestoneSheet 5 4 'Later'
     $excel.Calculation = -4135
     $excel.CalculateFullRebuild()
     $book.SaveAs($master, 51)
     $milestoneSheet.Delete()
     $sheet.Cells.Item(1, 3).Value2 = 'DEV STATUS'
-    $table.Resize($sheet.Range('A1:P12'))
-    $sheet.Cells.Item(1, 15).Value2 = 'EFFORTS'
-    $sheet.Cells.Item(1, 16).Value2 = 'CHECKER STATUS'
+    $table.Resize($sheet.Range('A1:Q12'))
+    $sheet.Cells.Item(1, 16).Value2 = 'EFFORTS'
+    $sheet.Cells.Item(1, 17).Value2 = 'CHECKER STATUS'
     $legacyCheckpoint = Join-Path $base 'legacy-checkpoint.xlsx'
     $book.SaveCopyAs($legacyCheckpoint)
     $book.Close($false); $book = $null
@@ -150,6 +181,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Fixture refresh failed.' }
     if ($refreshTimer.Elapsed.TotalSeconds -gt 30) { throw 'Small workbook with million-row formatting took more than 30 seconds to refresh.' }
     $log = $refreshOutput -join "`n"
+    if ($log -notmatch 'past milestone M3') { throw 'Refresh did not warn about a testing task exceeding its milestone.' }
     if ($log -notmatch ([regex]::Escape((Join-Path $src 'temp\.retro-refresh-'))) -or
         -not (Test-Path -LiteralPath (Join-Path $src 'temp') -PathType Container)) {
         throw 'Refresh did not keep its staging files under src\temp.'
@@ -206,7 +238,7 @@ try {
     $snapshot = [IO.File]::ReadAllText((Join-Path $src 'portal-data.js'))
     $data = ($snapshot -replace '^\s*window\.PORTAL_DATA\s*=\s*', '' -replace ';\s*$', '') | ConvertFrom-Json
     if ($data.tasks.Count -ne $cases.Count) { throw 'Bounded scan lost task rows outside the Excel table.' }
-    if ($data.milestones.Count -ne 2 -or $data.milestones[0].date -ne '2027-01-30' -or
+    if ($data.milestones.Count -ne 4 -or $data.milestones[0].date -ne '2027-01-30' -or
         $null -ne $data.milestones[0].categories -or $data.milestones[1].date -ne '2027-02-20' -or
         ($data.milestones[1].categories -join ',') -ne 'frame,other') {
         throw 'Refresh did not export milestone dates and categories, including hidden rows.'

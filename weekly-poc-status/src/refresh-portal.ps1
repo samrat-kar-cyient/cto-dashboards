@@ -205,6 +205,19 @@ function Get-Milestones($book, [bool]$date1904) {
     return ,@($milestones.ToArray())
 }
 
+function Get-TestingMilestone($milestones, [string]$solution, [string]$category, [string]$notes) {
+    $solutionMilestones = @($milestones | Where-Object { $_.solution -ieq $solution })
+    if ($notes -match '(?i)\bMilestone:\s*(\S+)') {
+        $id = $Matches[1].TrimEnd('.', ',', ';')
+        $matchingMilestones = @($solutionMilestones | Where-Object { $_.id -ieq $id })
+        if ($matchingMilestones.Count -ne 1) { throw "Testing task references unknown or ambiguous milestone '$id' for $solution." }
+        return $matchingMilestones[0]
+    }
+    return @($solutionMilestones | Where-Object {
+        $null -eq $_.categories -or $_.categories -contains $category.Trim().ToLowerInvariant()
+    } | Sort-Object date | Select-Object -First 1)
+}
+
 function Get-WorkbookData([string]$source, [string]$checkpointDate, [bool]$recalculate, [bool]$reschedule, [int]$progressStart = 40, [int]$progressEnd = 90) {
     $book = $null
     $stagedMaster = $null
@@ -243,6 +256,8 @@ function Get-WorkbookData([string]$source, [string]$checkpointDate, [bool]$recal
         $excel.CalculateFull()
         Write-RefreshStep "Finished calculating workbook formulas: $([IO.Path]::GetFileName($source))"
     }
+    $milestones = @()
+    if ($reschedule) { $milestones = Get-Milestones $book $date1904 }
     $tasks = [System.Collections.Generic.List[object]]::new()
     $projects = [System.Collections.Generic.List[object]]::new()
     $projectLookup = @{}
@@ -340,6 +355,7 @@ function Get-WorkbookData([string]$source, [string]$checkpointDate, [bool]$recal
             if ([string]::IsNullOrWhiteSpace([string]$detail)) { continue }
             $read = Get-TaskFields $sheet $values $row $headers $date1904
             $fields = $read.fields
+            $category = if ($categoryField) { [string]$fields[$categoryField] } else { '' }
             if ($reschedule -and ([string]$fields['STATUS']).Trim() -ine 'DONE') {
                 $value = $values[$row, $headers['PLAN END']]
                 if ($null -ne $value -and -not [string]::IsNullOrWhiteSpace([string]$value)) {
@@ -357,11 +373,24 @@ function Get-WorkbookData([string]$source, [string]$checkpointDate, [bool]$recal
                         Write-Warning "Cannot evaluate PLAN END in '$($sheet.Name)' row $row; the value is not a valid date."
                     }
                     if ($plannedEnd -ne [datetime]::MinValue -and $plannedEnd -le $monday) {
-                        $changes.Add($sheet.Cells.Item($row, $headers['PLAN END']))
+                        if ([string]$detail -match '(?i)\b(?:test(?:s|ing|ed)?|validat(?:e|es|ed|ing|ion))\b') {
+                            $milestone = Get-TestingMilestone $milestones $id $category ([string]$fields['NOTES'])
+                            if (-not $milestone) {
+                                Write-Warning "Cannot reschedule testing task '$($sheet.Name)' row ${row}: no applicable milestone. Planned end remains unchanged."
+                            } else {
+                                $deadline = [datetime]::ParseExact($milestone.date, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
+                                if ($friday -gt $deadline) {
+                                    Write-Warning "Cannot reschedule testing task '$($sheet.Name)' row $row past milestone $($milestone.id) ($($milestone.date)). Planned end remains unchanged."
+                                } else {
+                                    $changes.Add($sheet.Cells.Item($row, $headers['PLAN END']))
+                                }
+                            }
+                        } else {
+                            $changes.Add($sheet.Cells.Item($row, $headers['PLAN END']))
+                        }
                     }
                 }
             }
-            $category = if ($categoryField) { [string]$fields[$categoryField] } else { '' }
             $tasks.Add([ordered]@{
                 solution = $id
                 sheet = $sheet.Name
