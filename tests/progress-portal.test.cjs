@@ -304,10 +304,17 @@ test('milestone markers use latest workbook data and reject invalid dates', () =
   `);
   const elements = { solution: { value: 'SOL3' }, category: { value: '__all__' }, 'portal-main': { hidden: false } };
   let error = '';
-  const latest = [{ solution: 'SOL3', id: 'M1', date: '2027-03-15', scope: 'All', categories: null }];
+  const latest = [
+    { solution: 'SOL3', id: 'M1', date: '2027-03-15', scope: 'L1 / L2', categories: ['l1', 'l2'] },
+    { solution: 'SOL3', id: 'M2', date: '2027-04-30', scope: 'L3', categories: ['l3'] }
+  ];
   const result = select({ PORTAL_DATA: { milestones: latest } }, id => elements[id],
     value => /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(value) : null, message => { error = message; });
   assert.equal(result()[0].date, '2027-03-15');
+  for (const [category, expected] of [['L1', 'M1'], ['L2', 'M1'], ['L3', 'M2']]) {
+    elements.category.value = category;
+    assert.deepEqual(result().map(m => m.id), [expected]);
+  }
   latest[0].date = 'invalid';
   assert.equal(select({ PORTAL_DATA: { milestones: latest } }, id => elements[id],
     value => /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(value) : null, message => { error = message; }), undefined);
