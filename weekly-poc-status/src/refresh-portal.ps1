@@ -15,7 +15,7 @@ $temporary = Join-Path $tempDirectory ('portal-data.' + [guid]::NewGuid().ToStri
 $structureDestination = Join-Path $directory 'structure-data.js'
 $structureTemporary = Join-Path $tempDirectory ('structure-data.' + [guid]::NewGuid().ToString('N') + '.tmp')
 $staging = Join-Path $tempDirectory ('.retro-refresh-' + [guid]::NewGuid().ToString('N'))
-$required = @('TYPE', 'DETAILS', 'STATUS', 'PROGRESS', 'PLAN START', 'PLAN END', 'PLANNED ELAPSED DAYS', 'ACTUAL START', 'ACTUAL END', 'OWN_TOOL', 'MCP', 'SKILLS', 'PROD ASSIGNEE', 'POC ASSIGNEE')
+$required = @('TYPE', 'DETAILS', 'STATUS', 'PROGRESS', 'PLAN START', 'PLAN END', 'ACTUAL START', 'ACTUAL END')
 $dateFields = @('PLAN START', 'PLAN END', 'ACTUAL START', 'ACTUAL END', 'PROJECTED END')
 $helperSheets = @('Weekly Plans', 'Weekly Actuals', 'Task Data', 'Weekly Calc', 'Milestones')
 $excel = $null
@@ -99,7 +99,7 @@ function Get-Headers($values, [int]$row, [int]$firstColumn, [int]$lastColumn) {
         if ($name -eq 'DEV STATUS') { $name = 'STATUS' }
         if ($name) {
             if ($result.Contains($name)) {
-                if ($name -in ($required + @('CATEGORY', 'SCOPE', 'TYPE2'))) { $result[$name] = -1 }
+                if ($name -in ($required + @('TASK', 'ASSIGNEE', 'CATEGORY', 'SCOPE', 'TYPE2'))) { $result[$name] = -1 }
             } else { $result[$name] = $column }
         }
     }
@@ -312,19 +312,23 @@ function Get-WorkbookData([string]$source, [string]$checkpointDate, [bool]$recal
         }
         $headers = $candidate.headers
         $missing = @($required | Where-Object { -not $headers.Contains($_) })
+        if ($headers.Contains('TASK') -or ($headers.Contains('ASSIGNEE') -and -not $headers.Contains('PROD ASSIGNEE'))) {
+            $missing += @('TASK', 'ASSIGNEE', 'SCOPE' | Where-Object { -not $headers.Contains($_) })
+        }
         if ($missing.Count) { throw "Task sheet '$($sheet.Name)' is missing required columns: $($missing -join ', ')." }
         $duplicates = @($headers.Keys | Where-Object { $headers[$_] -eq -1 })
         if ($duplicates.Count) { throw "Task sheet '$($sheet.Name)' has duplicate columns: $($duplicates -join ', ')." }
 
         $id = [string]$sheet.Name
         if ($id -match '^(?i:SOL)\s*(\d+)(?:\b|[-_ ])') { $id = 'SOL' + $Matches[1] }
-        $specialCategory = switch ($id) { 'SOL2' { 'SCOPE' } 'SOL3' { 'TYPE2' } 'SOL4' { 'TYPE2' } default { $null } }
+        $typeCategory = if ($headers.Contains('TASK')) { 'TYPE' } else { 'TYPE2' }
+        $specialCategory = switch ($id) { 'SOL2' { 'SCOPE' } 'SOL3' { $typeCategory } 'SOL4' { $typeCategory } default { $null } }
         if ($specialCategory -and -not $headers.Contains($specialCategory)) {
             throw "Task sheet '$($sheet.Name)' is missing required column $specialCategory for $id."
         }
         $categoryField = $null
         if ($id -eq 'SOL2' -and $headers.Contains('SCOPE')) { $categoryField = 'SCOPE' }
-        elseif ($id -in @('SOL3', 'SOL4') -and $headers.Contains('TYPE2')) { $categoryField = 'TYPE2' }
+        elseif ($id -in @('SOL3', 'SOL4') -and $headers.Contains($typeCategory)) { $categoryField = $typeCategory }
         else {
             foreach ($option in @('CATEGORY', 'SCOPE', 'TYPE2')) {
                 if ($headers.Contains($option)) { $categoryField = $option; break }

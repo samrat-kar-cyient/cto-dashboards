@@ -135,6 +135,10 @@ try {
     Set-Number $milestoneSheet 6 3 $monday.AddDays(1).ToOADate()
     Set-Text $milestoneSheet 6 4 'Stack'
     Set-Text $milestoneSheet 6 5 'stack'
+    Set-Text $milestoneSheet 7 1 'SOL3'
+    Set-Text $milestoneSheet 7 2 'M1'
+    Set-Number $milestoneSheet 7 3 $friday.AddDays(14).ToOADate()
+    Set-Text $milestoneSheet 7 5 'l1'
     $sol2Sheet = $book.Worksheets.Add([Type]::Missing, $sheet)
     $sol2Sheet.Name = 'SOL2-Tasks'
     for ($column = 1; $column -le $headers.Count; $column++) { Set-Text $sol2Sheet 1 $column $headers[$column-1] }
@@ -148,6 +152,23 @@ try {
     $sol2Sheet.Cells.Item(2, 7).Formula = '=F2-E2'
     Set-Text $sol2Sheet 2 15 'Milestone: M3'
     Set-Text $sol2Sheet 2 16 'Stack'
+    $sol3Sheet = $book.Worksheets.Add([Type]::Missing, $sol2Sheet)
+    $sol3Sheet.Name = 'SOL3-Tasks'
+    $newHeaders = @('POC#','TASK','DETAILS','ASSIGNEE','TYPE','SCOPE','STATUS','PROGRESS','PLAN START','PLAN END','ACTUAL START','ACTUAL END','PROJECTED END')
+    for ($column = 1; $column -le $newHeaders.Count; $column++) { Set-Text $sol3Sheet 1 $column $newHeaders[$column-1] }
+    foreach ($row in 2..3) {
+        Set-Text $sol3Sheet $row 1 'SOL3'
+        Set-Text $sol3Sheet $row 2 $(if ($row -eq 2) { 'Production' } else { 'Subtask' })
+        Set-Text $sol3Sheet $row 3 $(if ($row -eq 2) { 'L1 testing' } else { 'Child task' })
+        Set-Text $sol3Sheet $row 4 'New assignee'
+        Set-Text $sol3Sheet $row 5 'L1'
+        Set-Text $sol3Sheet $row 6 'Different scope'
+        Set-Text $sol3Sheet $row 7 'In Progress'
+        Set-Number $sol3Sheet $row 8 0
+        Set-Number $sol3Sheet $row 9 $monday.AddDays(-10).ToOADate()
+        Set-Number $sol3Sheet $row 10 $(if ($row -eq 2) { $monday.ToOADate() } else { $friday.AddDays(7).ToOADate() })
+    }
+    $null = $sol3Sheet.ListObjects.Add(1, $sol3Sheet.Range('A1:M3'), $null, 1)
     $excel.Calculation = -4135
     $excel.CalculateFullRebuild()
     $book.SaveAs($master, 51)
@@ -254,12 +275,18 @@ try {
     $excel.Quit(); $excel = $null
     $snapshot = [IO.File]::ReadAllText((Join-Path $src 'portal-data.js'))
     $data = ($snapshot -replace '^\s*window\.PORTAL_DATA\s*=\s*', '' -replace ';\s*$', '') | ConvertFrom-Json
-    if ($data.tasks.Count -ne ($cases.Count + 1)) { throw 'Bounded scan lost task rows outside the Excel table.' }
+    if ($data.tasks.Count -ne ($cases.Count + 3)) { throw 'Bounded scan lost task rows outside the Excel table.' }
     $sol2Task = @($data.tasks | Where-Object { $_.solution -eq 'SOL2' })
     if ($sol2Task.Count -ne 1 -or $sol2Task[0].fields.'PLAN END' -ne $friday.ToString('yyyy-MM-dd')) {
         throw 'SOL2 testing tasks did not retain ordinary overdue rescheduling.'
     }
-    if ($data.milestones.Count -ne 5 -or $data.milestones[0].date -ne '2027-01-30' -or $data.milestones[0].scope -ne '' -or
+    $sol3Tasks = @($data.tasks | Where-Object { $_.solution -eq 'SOL3' })
+    if ($sol3Tasks.Count -ne 2 -or $sol3Tasks[0].fields.TASK -ne 'Production' -or
+        $sol3Tasks[1].fields.TASK -ne 'Subtask' -or $sol3Tasks[0].fields.ASSIGNEE -ne 'New assignee' -or
+        $sol3Tasks[0].category -ne 'L1' -or $sol3Tasks[0].fields.'PLAN END' -ne $friday.ToString('yyyy-MM-dd')) {
+        throw 'New task schema, category, assignee, or milestone-aware rescheduling was not imported correctly.'
+    }
+    if ($data.milestones.Count -ne 6 -or $data.milestones[0].date -ne '2027-01-30' -or $data.milestones[0].scope -ne '' -or
         $null -ne $data.milestones[0].categories -or $data.milestones[1].date -ne '2027-02-20' -or
         ($data.milestones[1].categories -join ',') -ne 'frame,other') {
         throw 'Refresh did not export milestone dates and categories, including hidden rows.'
@@ -322,6 +349,25 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Refresh after changing a milestone failed.' }
     $updated = ([IO.File]::ReadAllText($currentSnapshot) -replace '^\s*window\.PORTAL_DATA\s*=\s*', '' -replace ';\s*$', '') | ConvertFrom-Json
     if ($updated.milestones[0].date -ne '2027-03-15') { throw 'Changed milestone date did not reach the portal snapshot.' }
+    $currentHash = (Get-FileHash -LiteralPath $currentSnapshot -Algorithm SHA256).Hash
+    $excel = New-Object -ComObject Excel.Application
+    $excel.Visible = $false; $excel.DisplayAlerts = $false; $excel.EnableEvents = $false; $excel.AutomationSecurity = 3
+    $book = $excel.Workbooks.Open($master, 0, $false)
+    Set-Text ($book.Worksheets.Item('SOL3-Tasks')) 1 2 'ROLE'
+    $book.Save(); $book.Close($false); $book = $null
+    $excel.Quit(); $excel = $null
+    $previousPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        $failureOutput = & powershell.exe -NoProfile -File (Join-Path $src 'refresh-portal.ps1') -SkipPublish 2>&1
+        $failureExit = $LASTEXITCODE
+    } finally { $ErrorActionPreference = $previousPreference }
+    if ($failureExit -eq 0 -or ($failureOutput -join "`n") -notmatch 'missing required columns: TASK') {
+        throw 'Missing TASK in the new schema was not reported.'
+    }
+    if ((Get-FileHash -LiteralPath $currentSnapshot -Algorithm SHA256).Hash -ne $currentHash) {
+        throw 'Missing TASK replaced the current snapshot.'
+    }
     Write-Output 'Verified rescheduling, formulas, backups, failure handling, no-op refresh and new-only checkpoint generation.'
 } finally {
     if ($book) { $book.Close($false) }

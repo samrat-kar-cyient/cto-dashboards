@@ -233,15 +233,15 @@
     <div class="section-head"><div><h2>Detailed tasks</h2><p class="muted" id="task-count" aria-live="polite"></p></div></div>
     <div class="task-filters">
       <div><label for="task-status">Status</label><select id="task-status"></select></div>
-      <div><label for="task-assignee">Production assignee</label><select id="task-assignee"></select></div>
-      <div><label for="task-poc-assignee">POC assignee</label><select id="task-poc-assignee"></select></div>
+      <div><label for="task-assignee">Assignee</label><select id="task-assignee"></select></div>
+      <div id="task-poc-filter" hidden><label for="task-poc-assignee">POC assignee</label><select id="task-poc-assignee"></select></div>
       <div><label for="task-category">Category</label><select id="task-category"></select></div>
       <div><label for="completion-week">Planned completion week</label><select id="completion-week"></select></div>
       <div><label for="search">Search tasks</label><input id="search" type="search" placeholder="Search task or notes"></div>
       <button id="clear-task-filters" type="button">Clear task filters</button>
     </div>
     <p class="muted" style="margin-top:10px">Tasks are grouped by their planned completion date. Expand More details to see subtasks. Filters also find matching subtasks and show their parent for context. The current week is selected on load; choose all weeks to include missing or invalid dates.</p>
-    <div class="table-wrap"><table><thead><tr><th>Task</th><th>Category</th><th>Status</th><th>Progress</th><th>Plan start</th><th>Plan end</th><th title="Plan end minus plan start in calendar days">Planned elapsed days</th><th>Actual end</th><th>Production assignee</th><th>POC assignee</th><th>Own tool</th><th>MCP</th><th>Skills</th></tr></thead><tbody id="tasks"></tbody></table></div>
+    <div class="table-wrap"><table><thead id="task-head"></thead><tbody id="tasks"></tbody></table></div>
     <details id="orphan-subtasks" class="alert" hidden><summary>Subtasks without a preceding task</summary><ul class="subtask-list" id="orphan-subtask-list"></ul></details>
   </section>
   <section class="section card" id="structure-section" hidden>
@@ -283,8 +283,9 @@
   const fmt = d => d ? d.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}) : '—';
   const pct = n => Number.isFinite(n) ? `${(n*100).toFixed(1)}%` : '—';
   const category = t => String(t.category || '').trim() || 'Unspecified';
-  const isProduction = t => String(t.fields.TYPE || '').trim().toLowerCase() === 'production';
-  const isSubtask = t => String(t.fields.TYPE || '').trim().toLowerCase() === 'subtask';
+  const taskKind = t => Object.hasOwn(t.fields,'TASK') ? t.fields.TASK : t.fields.TYPE;
+  const isProduction = t => String(taskKind(t) || '').trim().toLowerCase() === 'production';
+  const isSubtask = t => String(taskKind(t) || '').trim().toLowerCase() === 'subtask';
   const taskStatus = t => t.fields.STATUS ?? t.fields['DEV STATUS'];
   const workdays = t => t.solution === 'SOL2' && typeof t.fields['REMAINING HOURS'] === 'number' && String(taskStatus(t) || '').trim().toLowerCase() !== 'done' ? 6 : 5;
   const schedule = t => {
@@ -398,7 +399,7 @@
   const status = (t) => taskStatus(t) || 'Unspecified';
   const statusClasses = new Map([['sme check','status-sme-check'],['in progress','status-in-progress'],['done','status-done']]);
   const statusClass = value => statusClasses.get(String(value).trim().toLowerCase().replace(/[\s_]+/g,' ')) || '';
-  const assignee = t => String(t.fields['PROD ASSIGNEE'] || '').trim() || 'Unassigned';
+  const assignee = t => String((Object.hasOwn(t.fields,'TASK') ? t.fields.ASSIGNEE : t.fields['PROD ASSIGNEE']) || '').trim() || 'Unassigned';
   const pocAssignee = t => String(t.fields['POC ASSIGNEE'] || '').trim() || 'Unassigned';
   const filterKey = value => String(value).trim().toLowerCase();
   const tasksForSelection = () => data.tasks.filter(t => $('solution').value === '__all__' || (t.solution === $('solution').value && ($('category').value === '__all__' || category(t) === $('category').value)));
@@ -507,7 +508,7 @@
   const taskFilters = [
     {id:'task-status', all:'All statuses', value:status},
     {id:'task-assignee', all:'All assignees', value:assignee},
-    {id:'task-poc-assignee', all:'All POC assignees', value:pocAssignee},
+    ...(data.tasks.some(t=>Object.hasOwn(t.fields,'POC ASSIGNEE')) ? [{id:'task-poc-assignee', all:'All POC assignees', value:pocAssignee}] : []),
     {id:'task-category', all:'All categories', value:category}
   ];
   function syncTaskFilters() {
@@ -801,6 +802,11 @@
     if (!allSolutions) renderTaskTable(selected);
   }
   function renderTaskTable(selected=tasksForSelection()) {
+    const hasField=key=>data.tasks.some(t=>Object.hasOwn(t.fields,key));
+    const showElapsed=hasField('PLANNED ELAPSED DAYS');
+    const legacyColumns=[['POC ASSIGNEE','POC assignee'],['OWN_TOOL','Own tool'],['MCP','MCP'],['SKILLS','Skills']].filter(([key])=>hasField(key));
+    $('task-poc-filter').hidden=!hasField('POC ASSIGNEE');
+    $('task-head').innerHTML=`<tr><th>Task</th><th>Category</th><th>Status</th><th>Progress</th><th>Plan start</th><th>Plan end</th>${showElapsed ? '<th title="Plan end minus plan start in calendar days">Planned elapsed days</th>' : ''}<th>Actual end</th><th>Assignee</th>${legacyColumns.map(([,label])=>`<th>${escape(label)}</th>`).join('')}</tr>`;
     const query=$('search').value.toLowerCase().trim();
     const matches=t=>taskFilters.every(filter=>$(filter.id).value==='__all__' || filterKey(filter.value(t))===$(filter.id).value) && ($('completion-week').value==='__all__' || completionWeek(t).key===$('completion-week').value) && (!query || Object.values(t.fields).some(v=>String(v ?? '').toLowerCase().includes(query)));
     const selectedSet=new Set(selected), parents=new Map(), children=new Map(), orphans=[];
@@ -832,9 +838,10 @@
       const issue=isProduction(t) && !validSchedule ? '<div class="invalid">Missing or invalid schedule</div>' : '';
       const showDate = value => date(value) ? fmt(date(value)) : (typeof value === 'string' && value.startsWith('#') ? value : '—');
       const elapsed = f['PLANNED ELAPSED DAYS'];
-      return `<tr><td>${escape(f.DETAILS)}${issue}<details><summary>More details · row ${escape(t.row)}${subtasks.length ? ` · ${subtasks.length} subtask${subtasks.length===1?'':'s'}` : ''}</summary><dl class="details-grid">${details}</dl>${subtasks.length ? `<strong>Subtasks</strong><ul class="subtask-list">${subtasks.map(subtaskItem).join('')}</ul>` : ''}</details></td><td><span class="pill">${escape(category(t))}</span></td><td><span class="task-status ${statusClass(status(t))}">${escape(status(t))}</span></td><td>${f.PROGRESS===null || f.PROGRESS==='' ? '—' : pct(Number(f.PROGRESS))}</td><td>${escape(showDate(f['PLAN START']))}</td><td>${escape(showDate(f['PLAN END']))}</td><td>${escape(elapsed === null || elapsed === undefined || elapsed === '' ? '—' : elapsed)}</td><td>${escape(showDate(f['ACTUAL END']))}</td><td>${escape(assignee(t))}</td>${['POC ASSIGNEE','OWN_TOOL','MCP','SKILLS'].map(key=>`<td>${escape(f[key] ?? '—')}</td>`).join('')}</tr>`;
+      return `<tr><td>${escape(f.DETAILS)}${issue}<details><summary>More details · row ${escape(t.row)}${subtasks.length ? ` · ${subtasks.length} subtask${subtasks.length===1?'':'s'}` : ''}</summary><dl class="details-grid">${details}</dl>${subtasks.length ? `<strong>Subtasks</strong><ul class="subtask-list">${subtasks.map(subtaskItem).join('')}</ul>` : ''}</details></td><td><span class="pill">${escape(category(t))}</span></td><td><span class="task-status ${statusClass(status(t))}">${escape(status(t))}</span></td><td>${f.PROGRESS===null || f.PROGRESS==='' ? '—' : pct(Number(f.PROGRESS))}</td><td>${escape(showDate(f['PLAN START']))}</td><td>${escape(showDate(f['PLAN END']))}</td>${showElapsed ? `<td>${escape(elapsed === null || elapsed === undefined || elapsed === '' ? '—' : elapsed)}</td>` : ''}<td>${escape(showDate(f['ACTUAL END']))}</td><td>${escape(assignee(t))}</td>${legacyColumns.map(([key])=>`<td>${escape(f[key] ?? '—')}</td>`).join('')}</tr>`;
     };
-    $('tasks').innerHTML=sorted.map(({week,tasks})=>`<tr class="week-group" data-week="${escape(week.key)}"><td colspan="13">Planned completion · ${escape(week.label)} · ${tasks.length} task${tasks.length===1?'':'s'}</td></tr>`+tasks.map(t=>taskRow(t,selectedSet.has(t) && matches(t) ? (children.get(t) || []) : (children.get(t) || []).filter(matches))).join('')).join('') || '<tr><td class="empty" colspan="13">No tasks match the selected filters. Clear task filters to see all tasks in this selection.</td></tr>';
+    const columnCount=8+Number(showElapsed)+legacyColumns.length;
+    $('tasks').innerHTML=sorted.map(({week,tasks})=>`<tr class="week-group" data-week="${escape(week.key)}"><td colspan="${columnCount}">Planned completion · ${escape(week.label)} · ${tasks.length} task${tasks.length===1?'':'s'}</td></tr>`+tasks.map(t=>taskRow(t,selectedSet.has(t) && matches(t) ? (children.get(t) || []) : (children.get(t) || []).filter(matches))).join('')).join('') || `<tr><td class="empty" colspan="${columnCount}">No tasks match the selected filters. Clear task filters to see all tasks in this selection.</td></tr>`;
     $('orphan-subtasks').hidden=!orphans.length;
     $('orphan-subtask-list').innerHTML=orphans.map(subtaskItem).join('');
   }

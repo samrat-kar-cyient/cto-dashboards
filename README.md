@@ -194,12 +194,6 @@ enter comma-separated category names. Filtered and hidden rows are included.
 Invalid milestone rows stop refresh before snapshots are replaced. Both latest
 and historical views show the latest master workbook's milestone targets.
 
-SOL2's approved phased dates have
-been restored: Radiator by 30 January 2027, Stack/EGM by 28 February, and other
-structures plus E2E/packaging by 31 March. The 11 structures without detailed
-tasks retain three March planning placeholders each. Current statuses,
-progress and actuals were preserved during restoration.
-
 Do not overwrite the master with an older copy after refreshing: the next
 refresh will publish that older schedule. The portal tests check SOL2's structure
 coverage and schedule validity before deployment.
@@ -207,36 +201,22 @@ Refresh does not silently reapply dates or recreate removed tasks.
 
 ### Common columns
 
-The SOL2, SOL3 and SOL4 task tables share the same 22 columns and column order.
-The common schema includes `own_tool`, `MCP`, `skills`, `Prod Assignee`,
-`POC Assignee` and `STATUS`; existing `Region`, `INPUTS RECEIVED` and
-`OUTPUTS PRODUCED` columns are retained on all three sheets. The workbook
-also contains the `Milestones` sheet; the portal does not use the former helper
-and pending-point sheets. Refresh validates the required task columns and exports
-their uppercase field names.
+The current task sheets use `POC#`, `TASK`, `DETAILS`, `ASSIGNEE`, `TYPE`,
+`SCOPE`, `STATUS`, `PROGRESS`, `PLAN START`, `PLAN END`, `ACTUAL START`,
+`ACTUAL END` and `PROJECTED END`. `TASK` distinguishes production tasks from
+subtasks; SOL2 categories come from `SCOPE`, and SOL3/SOL4 categories from
+`TYPE`. The detailed table and assignee filter use `ASSIGNEE`. Blank
+assignments are shown as Unassigned.
 
-`Planned Elapsed Days` is calculated by the workbook as `PLAN END - PLAN START`
-in calendar days, including weekends. Same-day plans yield zero; missing or
-non-numeric dates yield blank, and reversed dates yield a negative value.
-The progress portal shows this elapsed-time column.
-
-The progress portal uses **only `Prod Assignee`** for production assignee filters.
-Blank production assignments remain Unassigned, even if a POC assignee exists.
-The detailed task table also has a separate `POC Assignee` filter.
-Existing SOL3/SOL4 `ASSIGNEE`
-values were moved to `Prod Assignee`.
-The new fields are shown in the task tables and included in generated snapshots;
-review them before public deployment.
+Refresh accepts legacy task sheets and exports their existing fields. Historical
+snapshots retain their production and POC assignee filters and other legacy
+columns when present. Review exported fields before public deployment.
 
 In the progress portal's detailed task table, subtasks belong to the preceding
 non-subtask on the same workbook sheet and appear inside its More details
 section. A matching subtask brings its parent into view; when the parent matches,
 all its subtasks in the selected project and category are available in its
 details. Tasks are grouped by the parent's planned completion week.
-
-Plan dates no longer depend on a working-day formula using L/M/H effort bands.
-The `Planned Elapsed Days` formula remains; it uses only the saved start/end
-dates and does not change those dates.
 
 Run `node --test tests/progress-portal.test.cjs` to validate the progress portal.
 On Windows this also runs the Excel refresh regression test, including new-only

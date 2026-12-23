@@ -122,7 +122,7 @@ test('SOL2 saved plan has valid schedules for all structures', () => {
     .match(new RegExp(`^window\\.${variable} = ([\\s\\S]*);\\s*$`))[1]);
   const data = read('portal-data.js', 'PORTAL_DATA');
   const structures = read('structure-data.js', 'STRUCTURE_PROGRESS').structures;
-  const tasks = data.tasks.filter(t => t.solution === 'SOL2' && t.fields.TYPE.trim().toLowerCase() === 'production');
+  const tasks = data.tasks.filter(t => t.solution === 'SOL2' && (t.fields.TASK ?? t.fields.TYPE).trim().toLowerCase() === 'production');
   for (const structure of [...structures, 'E2E & Packaging']) {
     const key = structure.trim().toLowerCase();
     const selected = tasks.filter(t => t.category.trim().toLowerCase() === key);
@@ -148,7 +148,7 @@ test('SOL3 saved production tasks have valid planned schedules', () => {
   const { schedule } = new Function(`${html.slice(start, end)}; return { schedule };`)();
   const data = JSON.parse(fs.readFileSync(path.join(sourceDirectory, 'portal-data.js'), 'utf8')
     .match(/^window\.PORTAL_DATA = ([\s\S]*);\s*$/)[1]);
-  const production = data.tasks.filter(t => t.solution === 'SOL3' && t.fields.TYPE.trim().toLowerCase() === 'production');
+  const production = data.tasks.filter(t => t.solution === 'SOL3' && (t.fields.TASK ?? t.fields.TYPE).trim().toLowerCase() === 'production');
   assert.ok(production.length);
   for (const task of production) {
     assert.ok(schedule(task), `${task.sheet} row ${task.row}: ${task.fields.DETAILS} has an invalid planned schedule`);
@@ -158,7 +158,7 @@ test('SOL3 reported progress has consistent actual dates', () => {
   const data = JSON.parse(fs.readFileSync(path.join(sourceDirectory, 'portal-data.js'), 'utf8')
     .match(/^window\.PORTAL_DATA = ([\s\S]*);\s*$/)[1]);
   const asOf = data.refreshedAt.slice(0, 10);
-  const production = data.tasks.filter(t => t.solution === 'SOL3' && t.fields.TYPE.trim().toLowerCase() === 'production');
+  const production = data.tasks.filter(t => t.solution === 'SOL3' && (t.fields.TASK ?? t.fields.TYPE).trim().toLowerCase() === 'production');
   assert.ok(production.length);
   for (const task of production) {
     const start = task.fields['ACTUAL START'], end = task.fields['ACTUAL END'];
@@ -179,6 +179,7 @@ test('progress task rows show elapsed calendar days, including zero and missing 
     const schedule = () => true, isProduction = () => true, isSubtask = () => false;
     const category = () => 'Category', status = () => 'Status', statusClass = () => '', pct = value => String(value);
     const date = () => null, fmt = () => '', assignee = () => 'Assignee';
+    const showElapsed = true, legacyColumns = [['POC ASSIGNEE'],['OWN_TOOL'],['MCP'],['SKILLS']];
     ${html.slice(start, end)}
     return taskRow;
   `)();
@@ -194,7 +195,7 @@ test('detailed tasks nest subtasks under their unfiltered sheet parent and retai
   const start = html.indexOf('  function renderTaskTable(');
   const end = html.indexOf('  function renderStructureProgress()', start);
   assert.ok(start >= 0 && end > start);
-  const elements = Object.fromEntries(['search', 'completion-week', 'task-count', 'tasks', 'orphan-subtasks', 'orphan-subtask-list'].map(id => [id, { value: '__all__', innerHTML: '', textContent: '', hidden: false }]));
+  const elements = Object.fromEntries(['search', 'completion-week', 'task-count', 'task-head', 'task-poc-filter', 'tasks', 'orphan-subtasks', 'orphan-subtask-list'].map(id => [id, { value: '__all__', innerHTML: '', textContent: '', hidden: false }]));
   elements.search.value = '';
   const tasks = [
     { ...task({ DETAILS: 'Parent', 'PLAN END': 'week-a' }), sheet: 'A', row: 2 },
@@ -235,6 +236,38 @@ test('detailed tasks nest subtasks under their unfiltered sheet parent and retai
   assert.match(elements.tasks.innerHTML, /Child &lt;one>/);
   assert.match(elements.tasks.innerHTML, /2 subtasks/);
 });
+test('new task schema renders assignees and subtasks without legacy columns', () => {
+  const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
+  const slice = (start, end) => html.slice(html.indexOf(start), html.indexOf(end, html.indexOf(start)));
+  const elements = Object.fromEntries(['task-status', 'task-assignee', 'task-category', 'search', 'completion-week', 'task-count', 'task-head', 'task-poc-filter', 'tasks', 'orphan-subtasks', 'orphan-subtask-list'].map(id => [id, { value: '__all__', innerHTML: '', textContent: '', hidden: false }]));
+  elements.search.value = '';
+  const tasks = [
+    { solution: 'SOL3', sheet: 'A', row: 2, category: 'L1', fields: { TASK: 'Production', TYPE: 'L1', DETAILS: 'Parent', ASSIGNEE: 'Rohan', STATUS: 'In Progress' } },
+    { solution: 'SOL3', sheet: 'A', row: 3, category: 'L1', fields: { TASK: 'Subtask', TYPE: 'L1', DETAILS: 'Child', ASSIGNEE: 'Rohan', STATUS: 'In Progress' } }
+  ];
+  const api = new Function('data', '$', `
+    const escape = value => String(value ?? ''), schedule = () => true;
+    const completionWeek = () => ({key:'week', label:'Week', start:null});
+    const category = t => t.category, status = t => t.fields.STATUS, statusClass = () => '', pct = String;
+    const date = () => null, fmt = () => '';
+    ${slice('  const taskKind =', '  const taskStatus =')}
+    ${slice('  const assignee =', '  const filterKey =')}
+    const filterKey = value => String(value).trim().toLowerCase();
+    ${slice('  const taskFilters = [', '  function syncTaskFilters()')}
+    ${slice('  function renderTaskTable(', '  function renderStructureProgress()')}
+    return {renderTaskTable, taskFilters, isProduction, isSubtask};
+  `)({ tasks }, id => elements[id]);
+  assert.equal(api.isProduction(tasks[0]), true);
+  assert.equal(api.isSubtask(tasks[1]), true);
+  assert.equal(api.isProduction({ fields: { TASK: '', TYPE: 'Production' } }), false);
+  assert.ok(!api.taskFilters.some(filter => filter.id === 'task-poc-assignee'));
+  api.renderTaskTable(tasks);
+  assert.match(elements.tasks.innerHTML, /Parent[\s\S]*Child/);
+  assert.match(elements.tasks.innerHTML, /<td>Rohan<\/td>/);
+  assert.match(elements.tasks.innerHTML, /colspan="8"/);
+  assert.doesNotMatch(elements['task-head'].innerHTML, /POC assignee|Own tool|Planned elapsed/);
+  assert.equal(elements['task-poc-filter'].hidden, true);
+});
 test('POC assignee filter lists scoped values and finds tasks or subtasks independently of production assignee', () => {
   const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
   const filtersStart = html.indexOf('  const taskFilters = [');
@@ -244,7 +277,7 @@ test('POC assignee filter lists scoped values and finds tasks or subtasks indepe
   const renderStart = html.indexOf('  function renderTaskTable(');
   const renderEnd = html.indexOf('  function renderStructureProgress()', renderStart);
   assert.ok(filtersStart >= 0 && filtersEnd > filtersStart && assigneeStart >= 0 && assigneeEnd > assigneeStart && renderStart >= 0 && renderEnd > renderStart);
-  const ids = ['task-status', 'task-assignee', 'task-poc-assignee', 'task-category', 'search', 'completion-week', 'task-count', 'tasks', 'orphan-subtasks', 'orphan-subtask-list'];
+  const ids = ['task-status', 'task-assignee', 'task-poc-assignee', 'task-category', 'search', 'completion-week', 'task-count', 'task-head', 'task-poc-filter', 'tasks', 'orphan-subtasks', 'orphan-subtask-list'];
   const elements = Object.fromEntries(ids.map(id => [id, { value: '__all__', innerHTML: '', textContent: '', hidden: false }]));
   elements.search.value = '';
   const tasks = [
@@ -597,7 +630,7 @@ test('published structure snapshot has a complete table with matching column cou
     assert.ok(row.cells.every(cell => cell === null || ['string', 'number', 'boolean'].includes(typeof cell)));
   }
 });
-test('progress assignees have no POC or legacy fallback', () => {
+test('assignee follows the new schema and preserves historical production assignments', () => {
   const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
   const start = html.indexOf('  const assignee =');
   const end = html.indexOf('  const filterKey =', start);
@@ -605,6 +638,8 @@ test('progress assignees have no POC or legacy fallback', () => {
   const assignee = new Function(`${html.slice(start, end)}; return assignee;`)();
   assert.equal(assignee(task({ 'PROD ASSIGNEE': ' Production ', 'POC ASSIGNEE': 'POC', ASSIGNEE: 'Legacy' })), 'Production');
   assert.equal(assignee(task({ 'PROD ASSIGNEE': null, 'POC ASSIGNEE': 'POC', ASSIGNEE: 'Legacy' })), 'Unassigned');
+  assert.equal(assignee(task({ TASK: 'Production', ASSIGNEE: ' Current ', 'PROD ASSIGNEE': 'Old' })), 'Current');
+  assert.equal(assignee(task({ TASK: 'Production', ASSIGNEE: null, 'PROD ASSIGNEE': 'Old' })), 'Unassigned');
 });
 test('all exported task sheets share a schema', () => {
   const source = fs.readFileSync(path.join(sourceDirectory, 'portal-data.js'), 'utf8');
@@ -616,18 +651,6 @@ test('all exported task sheets share a schema', () => {
     assert.ok(!schema.includes(removed), `Removed column exported: ${removed}`);
   }
   for (const item of data.tasks) assert.deepEqual(Object.keys(item.fields).sort(), schema, item.solution);
-});
-test('published elapsed days match the planned date difference on every valid task', () => {
-  const source = fs.readFileSync(path.join(sourceDirectory, 'portal-data.js'), 'utf8');
-  const data = JSON.parse(source.match(/^window\.PORTAL_DATA = ([\s\S]*);\s*$/)[1]);
-  let checked = 0;
-  for (const { fields } of data.tasks) {
-    const start = fields['PLAN START'] && new Date(fields['PLAN START']), end = fields['PLAN END'] && new Date(fields['PLAN END']);
-    if (!start || !end) continue;
-    assert.equal(fields['PLANNED ELAPSED DAYS'], (end - start) / 86400000);
-    checked++;
-  }
-  assert.ok(checked > 0);
 });
 test('checkpoint index references valid snapshot files with matching dates and tasks', () => {
   const directory = path.join(sourceDirectory, 'retro');
