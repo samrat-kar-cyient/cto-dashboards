@@ -170,10 +170,13 @@ function Get-Milestones($book, [bool]$date1904) {
     for ($row = 2; $row -le $data.lastRow; $row++) {
         $values = @(1..5 | ForEach-Object { $data.values[$row, $_] })
         if (@($values | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) }).Count -eq 0) { continue }
-        foreach ($index in @(0, 1, 3)) {
+        foreach ($index in @(0, 1)) {
             if ($values[$index] -isnot [string] -or [string]::IsNullOrWhiteSpace($values[$index])) {
-                throw "Milestones row $row needs a valid solution, ID and scope."
+                throw "Milestones row $row needs a valid solution and ID."
             }
+        }
+        if ($null -ne $values[3] -and $values[3] -isnot [string]) {
+            throw "Milestones row $row scope must be text."
         }
         $value = $values[2]
         $target = [datetime]::MinValue
@@ -198,7 +201,7 @@ function Get-Milestones($book, [bool]$date1904) {
             solution = $values[0].Trim()
             id = $values[1].Trim()
             date = $target.ToString('yyyy-MM-dd')
-            scope = $values[3].Trim()
+            scope = ([string]$values[3]).Trim()
             categories = $categories
         })
     }

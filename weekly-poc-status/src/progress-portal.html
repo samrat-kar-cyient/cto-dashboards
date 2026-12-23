@@ -485,17 +485,18 @@
   }
   const milestoneTargets = window.PORTAL_DATA.milestones;
   if (!Array.isArray(milestoneTargets) || milestoneTargets.some(m =>
-    !m || !['solution','id','scope'].every(key => typeof m[key] === 'string' && m[key].trim()) ||
+    !m || !['solution','id'].every(key => typeof m[key] === 'string' && m[key].trim()) || typeof m.scope !== 'string' ||
     !date(m.date) || (m.categories !== null && (!Array.isArray(m.categories) ||
       m.categories.some(category => typeof category !== 'string' || !category.trim()))))) {
     $('portal-main').hidden = true;
     checkpointError('Milestone data is missing or invalid. Check the Milestones worksheet, run Refresh portal.cmd and reload this page.');
     return;
   }
+  const milestoneWithSolution = m => ({...m,scope:[m.solution,m.scope].filter(Boolean).join(' · ')});
   const milestonesForSelection = () => milestoneTargets.filter(m =>
     ($('solution').value === '__all__' || m.solution === $('solution').value) &&
     ($('category').value === '__all__' || m.categories === null || m.categories.includes($('category').value.trim().toLowerCase()))
-  ).map(m => $('solution').value === '__all__' ? {...m,scope:`${m.solution} · ${m.scope}`} : m);
+  ).map(m => $('solution').value === '__all__' ? milestoneWithSolution(m) : m);
   function setCategories() {
     const sol = $('solution').value;
     $('category').disabled = sol === '__all__';
@@ -588,8 +589,8 @@
     weeks.forEach((w,i)=>{svg+=`<line class="week-grid" x1="${x(i)}" y1="${top}" x2="${x(i)}" y2="${height-bottom}"/>`;});
     for(let i=0;i<=4;i++){const v=i/4; svg+=`<line class="grid" x1="${left}" y1="${y(v)}" x2="${width-right}" y2="${y(v)}"/><text class="axis" x="${left-8}" y="${y(v)+4}" text-anchor="end">${i*25}%</text>`;}
     targetLabels.forEach(({m,target,mx,labelX,lane}) => {
-      const label = `${m.id}: ${m.scope} · ${fmt(target)}`;
-      svg+=`<g class="milestone-marker" data-milestone="${escape(m.id)}" data-date="${escape(m.date)}"><title>${escape(label)}</title><line class="milestone-line" x1="${mx}" y1="${top}" x2="${mx}" y2="${height-bottom}"/><text class="milestone-label" x="${labelX}" y="${16+lane*38}" text-anchor="middle">${escape(m.id)} · ${escape(m.scope)}</text><text class="milestone-label" x="${labelX}" y="${31+lane*38}" text-anchor="middle">${escape(fmt(target))}</text></g>`;
+      const name = [m.id,m.scope].filter(Boolean).join(' · '), label = `${name} · ${fmt(target)}`;
+      svg+=`<g class="milestone-marker" data-milestone="${escape(m.id)}" data-date="${escape(m.date)}"><title>${escape(label)}</title><line class="milestone-line" x1="${mx}" y1="${top}" x2="${mx}" y2="${height-bottom}"/><text class="milestone-label" x="${labelX}" y="${16+lane*38}" text-anchor="middle">${escape(name)}</text><text class="milestone-label" x="${labelX}" y="${31+lane*38}" text-anchor="middle">${escape(fmt(target))}</text></g>`;
     });
     const path=(key)=>weeks.map((w,i)=>w[key]===null?'':`${i===0?'M':'L'}${x(i).toFixed(1)},${y(w[key]).toFixed(1)}`).join(' ');
     svg+=`<path class="line-plan" d="${path('plan')}"/><path class="line-actual" d="${path('act')}"/>`;
@@ -666,7 +667,7 @@
       const totals=metrics(project), {valid,excluded}=totals;
       const mean=fn=>totals[fn===planned?'plan':'act'];
       const milestones=milestoneTargets.filter(m=>project.id==='__all__' || m.solution===project.id)
-        .map(m=>project.id==='__all__' ? {...m,scope:`${m.solution} · ${m.scope}`} : m);
+        .map(m=>project.id==='__all__' ? milestoneWithSolution(m) : m);
       const horizon=chartHorizon(valid,milestones);
       const ranges=[];
       if (png) ranges.push(horizon);
@@ -787,7 +788,7 @@
     chart(valid,milestones,$('chart'),$('weeks'),null,null,allSolutions ? point=>metrics({id:'__all__'},point) : null,260);
     if (businessView) {
       $('chart-subtitle').textContent='Business-weighted portfolio · All projects · Scope filters apply only to detailed tasks';
-      const allMilestones=milestoneTargets.filter(m=>projects.some(p=>p.id===m.solution)).map(m=>({...m,scope:`${m.solution} · ${m.scope}`}));
+      const allMilestones=milestoneTargets.filter(m=>projects.some(p=>p.id===m.solution)).map(milestoneWithSolution);
       $('milestones').innerHTML=allMilestones.map(m=>`<div class="milestone-card"><strong>${escape(m.id)} · ${escape(fmt(date(m.date)))}</strong>${escape(m.scope)}</div>`).join('');
       if (w.ok) {
         const allTasks=w.entries.filter(e=>e.share>0).flatMap(e=>metrics(e.project).valid);

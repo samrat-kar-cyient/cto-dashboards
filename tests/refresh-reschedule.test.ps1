@@ -115,7 +115,6 @@ try {
     Set-Text $milestoneSheet 2 1 'ALPHA-Tasks'
     Set-Text $milestoneSheet 2 2 'M1'
     Set-Number $milestoneSheet 2 3 ([datetime]'2027-01-30').ToOADate()
-    Set-Text $milestoneSheet 2 4 'All'
     Set-Text $milestoneSheet 3 1 'ALPHA-Tasks'
     Set-Text $milestoneSheet 3 2 'M2'
     $milestoneSheet.Cells.Item(3, 3).NumberFormat = '@'
@@ -260,7 +259,7 @@ try {
     if ($sol2Task.Count -ne 1 -or $sol2Task[0].fields.'PLAN END' -ne $friday.ToString('yyyy-MM-dd')) {
         throw 'SOL2 testing tasks did not retain ordinary overdue rescheduling.'
     }
-    if ($data.milestones.Count -ne 5 -or $data.milestones[0].date -ne '2027-01-30' -or
+    if ($data.milestones.Count -ne 5 -or $data.milestones[0].date -ne '2027-01-30' -or $data.milestones[0].scope -ne '' -or
         $null -ne $data.milestones[0].categories -or $data.milestones[1].date -ne '2027-02-20' -or
         ($data.milestones[1].categories -join ',') -ne 'frame,other') {
         throw 'Refresh did not export milestone dates and categories, including hidden rows.'

@@ -189,7 +189,7 @@ Milestone markers are targets, not date overrides. Progress curves use the
 dates in the current saved master workbook. Edit milestone targets in the
 master workbook's `Milestones` worksheet, then save and run refresh. Its columns
 are `Solution`, `ID`, `Date`, `Scope`, and `Categories`, in that order. Enter
-an Excel date or `YYYY-MM-DD`; leave Categories blank for all categories or
+an Excel date or `YYYY-MM-DD`; Scope may be blank. Leave Categories blank for all categories or
 enter comma-separated category names. Filtered and hidden rows are included.
 Invalid milestone rows stop refresh before snapshots are replaced. Both latest
 and historical views show the latest master workbook's milestone targets.

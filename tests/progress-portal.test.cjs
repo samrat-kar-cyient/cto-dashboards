@@ -305,16 +305,21 @@ test('milestone markers use latest workbook data and reject invalid dates', () =
   const elements = { solution: { value: 'SOL3' }, category: { value: '__all__' }, 'portal-main': { hidden: false } };
   let error = '';
   const latest = [
-    { solution: 'SOL3', id: 'M1', date: '2027-03-15', scope: 'L1 / L2', categories: ['l1', 'l2'] },
+    { solution: 'SOL3', id: 'M1', date: '2027-03-15', scope: '', categories: ['l1', 'l2'] },
     { solution: 'SOL3', id: 'M2', date: '2027-04-30', scope: 'L3', categories: ['l3'] }
   ];
   const result = select({ PORTAL_DATA: { milestones: latest } }, id => elements[id],
     value => /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(value) : null, message => { error = message; });
   assert.equal(result()[0].date, '2027-03-15');
+  assert.equal(result()[0].scope, '');
   for (const [category, expected] of [['L1', 'M1'], ['L2', 'M1'], ['L3', 'M2']]) {
     elements.category.value = category;
     assert.deepEqual(result().map(m => m.id), [expected]);
   }
+  latest[0].scope = 1;
+  assert.equal(select({ PORTAL_DATA: { milestones: latest } }, id => elements[id], () => new Date(), message => { error = message; }), undefined);
+  assert.match(error, /Milestone data is missing or invalid/);
+  latest[0].scope = '';
   latest[0].date = 'invalid';
   assert.equal(select({ PORTAL_DATA: { milestones: latest } }, id => elements[id],
     value => /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(value) : null, message => { error = message; }), undefined);
@@ -337,6 +342,7 @@ test('All solutions equally weights solution percentages in numbers and chart da
     task({ TYPE: 'Subtask', STATUS: 'Done' }, 'SOL4')
   ] };
   $('solution').value = 'SOL2';
+  const viewMilestones = milestones.map(m => ({ ...m }));
   const api = new Function('data', '$', 'window', `
     ${slice('  const escape =', '  const checkpointSelect =')}
     const today=date('2026-12-11'), checkpointDate='', businessView=false;
@@ -352,7 +358,7 @@ test('All solutions equally weights solution percentages in numbers and chart da
     const renderTaskTable=()=>taskRenders++, renderStructureProgress=()=>{};
     ${slice('  function render() {', '  function renderTaskTable(')}
     return {setCategories,render,tasksForSelection,taskRenders:()=>taskRenders};
-  `)(data, $, { PORTAL_DATA: { milestones } });
+  `)(data, $, { PORTAL_DATA: { milestones: viewMilestones } });
   assert.equal($('solution').value, '__all__');
   api.setCategories();
   api.render();
@@ -370,10 +376,15 @@ test('All solutions equally weights solution percentages in numbers and chart da
   assert.match($('milestones').innerHTML, /SOL3 · All levels/);
   assert.match($('milestones').innerHTML, /SOL4 · 2D/);
   assert.match($('chart').innerHTML, /data-date="2027-01-30"/);
+  viewMilestones.find(m => m.solution === 'SOL3').scope = '';
   for (const solution of ['SOL3', 'SOL2', '__all__']) {
     $('solution').value = solution;
     api.setCategories();
     api.render();
+    if (solution === 'SOL3') {
+      assert.match($('chart').innerHTML, /class="milestone-label"[^>]*>M1<\/text>/);
+      assert.doesNotMatch($('chart').innerHTML, />M1 · <\/text>/);
+    }
     assert.equal($('task-section').hidden, solution === '__all__');
     assert.equal($('category').disabled, solution === '__all__');
     assert.ok(api.tasksForSelection().every(t => solution === '__all__' || t.solution === solution));
