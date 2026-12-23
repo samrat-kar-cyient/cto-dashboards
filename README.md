@@ -75,11 +75,12 @@ status is `DONE` (case-insensitive). This includes subtasks and blank statuses;
 blank dates are left alone and unrecognized dates produce a warning. A formula
 in a rescheduled planned-end cell is replaced with a fixed date. On weekends,
 the target remains the Friday that just passed. Other formulas are recalculated.
-For testing and validation tasks, refresh keeps the existing end date and warns
-if moving it to Friday would exceed the applicable milestone, or if no milestone
-can be determined. The earliest milestone for the task's solution and category
-is used; add `Milestone: M1` (or the appropriate ID) to `notes` to select a
-specific milestone. An unknown or ambiguous ID stops refresh.
+For testing and validation tasks outside SOL2, refresh keeps the existing end
+date and warns if moving it to Friday would exceed the applicable milestone, or
+if no milestone can be determined. The earliest milestone for the task's
+solution and category is used; add `Milestone: M1` (or the appropriate ID) to
+`notes` to select a specific milestone. An unknown or ambiguous ID stops refresh.
+SOL2 tasks retain the ordinary rescheduling behavior.
 Refresh edits a working copy and creates a verified, Git-ignored backup in
 `weekly-poc-status/backups` when replacing the master workbook. Close the master
 workbook before running refresh. Historical checkpoint workbooks are never rescheduled.

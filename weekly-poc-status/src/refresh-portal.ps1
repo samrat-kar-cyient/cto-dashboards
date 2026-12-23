@@ -373,7 +373,7 @@ function Get-WorkbookData([string]$source, [string]$checkpointDate, [bool]$recal
                         Write-Warning "Cannot evaluate PLAN END in '$($sheet.Name)' row $row; the value is not a valid date."
                     }
                     if ($plannedEnd -ne [datetime]::MinValue -and $plannedEnd -le $monday) {
-                        if ([string]$detail -match '(?i)\b(?:test(?:s|ing|ed)?|validat(?:e|es|ed|ing|ion))\b') {
+                        if ($id -ne 'SOL2' -and [string]$detail -match '(?i)\b(?:test(?:s|ing|ed)?|validat(?:e|es|ed|ing|ion))\b') {
                             $milestone = Get-TestingMilestone $milestones $id $category ([string]$fields['NOTES'])
                             if (-not $milestone) {
                                 Write-Warning "Cannot reschedule testing task '$($sheet.Name)' row ${row}: no applicable milestone. Planned end remains unchanged."

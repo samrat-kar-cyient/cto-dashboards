@@ -131,6 +131,24 @@ try {
     Set-Text $milestoneSheet 5 2 'M4'
     Set-Number $milestoneSheet 5 3 $friday.AddDays(14).ToOADate()
     Set-Text $milestoneSheet 5 4 'Later'
+    Set-Text $milestoneSheet 6 1 'SOL2'
+    Set-Text $milestoneSheet 6 2 'M3'
+    Set-Number $milestoneSheet 6 3 $monday.AddDays(1).ToOADate()
+    Set-Text $milestoneSheet 6 4 'Stack'
+    Set-Text $milestoneSheet 6 5 'stack'
+    $sol2Sheet = $book.Worksheets.Add([Type]::Missing, $sheet)
+    $sol2Sheet.Name = 'SOL2-Tasks'
+    for ($column = 1; $column -le $headers.Count; $column++) { Set-Text $sol2Sheet 1 $column $headers[$column-1] }
+    Set-Text $sol2Sheet 1 16 'SCOPE'
+    Set-Text $sol2Sheet 2 1 'Production'
+    Set-Text $sol2Sheet 2 2 'Milestone testing'
+    Set-Text $sol2Sheet 2 3 'In Progress'
+    Set-Number $sol2Sheet 2 4 0
+    Set-Number $sol2Sheet 2 5 $monday.AddDays(-10).ToOADate()
+    Set-Number $sol2Sheet 2 6 $monday.ToOADate()
+    $sol2Sheet.Cells.Item(2, 7).Formula = '=F2-E2'
+    Set-Text $sol2Sheet 2 15 'Milestone: M3'
+    Set-Text $sol2Sheet 2 16 'Stack'
     $excel.Calculation = -4135
     $excel.CalculateFullRebuild()
     $book.SaveAs($master, 51)
@@ -237,8 +255,12 @@ try {
     $excel.Quit(); $excel = $null
     $snapshot = [IO.File]::ReadAllText((Join-Path $src 'portal-data.js'))
     $data = ($snapshot -replace '^\s*window\.PORTAL_DATA\s*=\s*', '' -replace ';\s*$', '') | ConvertFrom-Json
-    if ($data.tasks.Count -ne $cases.Count) { throw 'Bounded scan lost task rows outside the Excel table.' }
-    if ($data.milestones.Count -ne 4 -or $data.milestones[0].date -ne '2027-01-30' -or
+    if ($data.tasks.Count -ne ($cases.Count + 1)) { throw 'Bounded scan lost task rows outside the Excel table.' }
+    $sol2Task = @($data.tasks | Where-Object { $_.solution -eq 'SOL2' })
+    if ($sol2Task.Count -ne 1 -or $sol2Task[0].fields.'PLAN END' -ne $friday.ToString('yyyy-MM-dd')) {
+        throw 'SOL2 testing tasks did not retain ordinary overdue rescheduling.'
+    }
+    if ($data.milestones.Count -ne 5 -or $data.milestones[0].date -ne '2027-01-30' -or
         $null -ne $data.milestones[0].categories -or $data.milestones[1].date -ne '2027-02-20' -or
         ($data.milestones[1].categories -join ',') -ne 'frame,other') {
         throw 'Refresh did not export milestone dates and categories, including hidden rows.'
@@ -247,7 +269,7 @@ try {
         throw 'Bulk cell reads did not preserve Excel error diagnostics.'
     }
     if ($data.sourceHash -ne (Get-FileHash -LiteralPath $master -Algorithm SHA256).Hash) { throw 'Snapshot hash does not match saved workbook.' }
-    foreach ($task in $data.tasks) {
+    foreach ($task in $data.tasks | Where-Object { $_.sheet -eq 'ALPHA-Tasks' }) {
         $case = $cases[[int]$task.row - 2]
         if ($case.change -and $task.fields.'PLAN END' -ne $friday.ToString('yyyy-MM-dd')) { throw "Snapshot row $($task.row) has the wrong planned end." }
     }
