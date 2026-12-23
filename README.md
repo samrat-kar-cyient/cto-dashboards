@@ -38,7 +38,10 @@ Percentages describe completed stages
 and rows, not an estimated remaining duration. The refresh reads content-bounded
 worksheet values in bulk, ignoring formatting-only rows even when Excel's used
 range extends to the bottom of a sheet. Tasks outside an Excel table are still
-included when they have a Details value. Macro execution and workbook events
+included when they have a Details value. Excel filters and hidden rows do not
+exclude tasks from the snapshot; portal selections and schedule validation
+still determine which tasks contribute to displayed percentages and charts.
+Macro execution and workbook events
 are disabled during refresh; worksheet formulas are retained and recalculated.
 The snapshots are generated and validated before replacing existing files. The HTML
 pages load these snapshots; they do not need to be rewritten after each refresh.
@@ -184,8 +187,8 @@ tasks retain three March planning placeholders each. Current statuses,
 progress and actuals were preserved during restoration.
 
 Do not overwrite the master with an older copy after refreshing: the next
-refresh will publish that older schedule. The portal tests check SOL2's phased
-milestones and structure coverage to detect this regression before deployment.
+refresh will publish that older schedule. The portal tests check SOL2's structure
+coverage and schedule validity before deployment.
 Refresh does not silently reapply dates or recreate removed tasks.
 
 ### Common columns

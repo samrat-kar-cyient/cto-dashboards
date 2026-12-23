@@ -59,12 +59,29 @@ function Publish-PortalSnapshots {
 }
 
 function Read-WorksheetData($sheet) {
-    # Find ignores formatting-only cells, unlike UsedRange, which can span a million rows.
-    $lastRowCell = $sheet.Cells.Find('*', [Type]::Missing, -4123, [Type]::Missing, 1, 2, $false, $false, $false)
-    if (-not $lastRowCell) { return $null }
-    $lastColumnCell = $sheet.Cells.Find('*', [Type]::Missing, -4123, [Type]::Missing, 2, 2, $false, $false, $false)
-    $lastRow = $lastRowCell.Row
-    $lastColumn = $lastColumnCell.Column
+    # SpecialCells includes filtered and hidden cells without counting formatting-only cells.
+    $used = $sheet.UsedRange
+    $expectedCount = $sheet.Application.WorksheetFunction.CountA($used)
+    if ($expectedCount -eq 0) { return $null }
+    $lastRow = 0
+    $lastColumn = 0
+    $foundCount = 0
+    foreach ($cellType in @(2, -4123)) {
+        try {
+            $cells = $used.SpecialCells($cellType)
+        } catch [System.Runtime.InteropServices.COMException] {
+            if ($_.Exception.HResult -ne -2146827284) { throw }
+            continue
+        }
+        $foundCount += $cells.CountLarge
+        foreach ($area in $cells.Areas) {
+            $lastRow = [Math]::Max($lastRow, $area.Row + $area.Rows.Count - 1)
+            $lastColumn = [Math]::Max($lastColumn, $area.Column + $area.Columns.Count - 1)
+        }
+    }
+    if ($foundCount -ne $expectedCount) {
+        throw "Cannot determine all populated cells in worksheet '$($sheet.Name)'."
+    }
     $values = $sheet.Range($sheet.Cells.Item(1, 1), $sheet.Cells.Item($lastRow, $lastColumn)).Value2
     if ($values -isnot [array]) {
         $single = New-Object 'object[,]' 2, 2

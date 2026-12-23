@@ -80,6 +80,9 @@ try {
     $sheet.Cells.Item(1, 5).EntireColumn.NumberFormat = 'yyyy-mm-dd'
     $table = $sheet.ListObjects.Add(1, $sheet.Range('A1:N12'), $null, 1)
     $table.Name = 'AlphaTasks'
+    $null = $table.Range.AutoFilter(3, 'In Progress')
+    $sheet.Rows.Item(12).Hidden = $true
+    $sheet.Rows.Item(13).Hidden = $true
     $sheet.Cells.Item(1048500, 40).NumberFormat = '0.00'
     $sheet.Cells.Item(2, 10).Formula = '=1/0'
     $excel.Calculation = -4135
@@ -164,6 +167,9 @@ try {
     $excel.Visible = $false; $excel.DisplayAlerts = $false; $excel.EnableEvents = $false; $excel.AutomationSecurity = 3
     $book = $excel.Workbooks.Open($master, 0, $true)
     $sheet = $book.Worksheets.Item(1)
+    if (-not $sheet.ListObjects.Item('AlphaTasks').AutoFilter.Filters.Item(3).On -or -not $sheet.Rows.Item(13).Hidden) {
+        throw 'Refresh changed the workbook filter or hidden rows.'
+    }
     for ($i = 0; $i -lt $cases.Count; $i++) {
         $row = $i + 2
         $case = $cases[$i]
