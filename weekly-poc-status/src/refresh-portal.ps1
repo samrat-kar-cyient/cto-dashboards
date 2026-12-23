@@ -17,7 +17,7 @@ $structureTemporary = Join-Path $tempDirectory ('structure-data.' + [guid]::NewG
 $staging = Join-Path $tempDirectory ('.retro-refresh-' + [guid]::NewGuid().ToString('N'))
 $required = @('TYPE', 'DETAILS', 'STATUS', 'PROGRESS', 'PLAN START', 'PLAN END', 'PLANNED ELAPSED DAYS', 'ACTUAL START', 'ACTUAL END', 'OWN_TOOL', 'MCP', 'SKILLS', 'PROD ASSIGNEE', 'POC ASSIGNEE')
 $dateFields = @('PLAN START', 'PLAN END', 'ACTUAL START', 'ACTUAL END', 'PROJECTED END')
-$helperSheets = @('Weekly Plans', 'Weekly Actuals', 'Task Data', 'Weekly Calc')
+$helperSheets = @('Weekly Plans', 'Weekly Actuals', 'Task Data', 'Weekly Calc', 'Milestones')
 $excel = $null
 $guard = $null
 $refreshStopwatch = [Diagnostics.Stopwatch]::StartNew()
@@ -150,6 +150,59 @@ function Get-WorkbookCalculationMode([string]$path) {
             default { throw "Unsupported workbook calculation mode: $mode" }
         }
     } finally { $zip.Dispose() }
+}
+
+function Get-Milestones($book, [bool]$date1904) {
+    $sheets = @($book.Worksheets | Where-Object { $_.Name -ieq 'Milestones' })
+    if ($sheets.Count -ne 1) { throw "Master workbook needs a 'Milestones' worksheet." }
+    $sheet = $sheets[0]
+    $data = Read-WorksheetData $sheet
+    $columns = @('SOLUTION', 'ID', 'DATE', 'SCOPE', 'CATEGORIES')
+    if (-not $data -or $data.lastColumn -lt $columns.Count) {
+        throw "Milestones worksheet needs headers: $($columns -join ', ')."
+    }
+    for ($column = 1; $column -le $columns.Count; $column++) {
+        if (([string]$data.values[1, $column]).Trim().ToUpperInvariant() -ne $columns[$column - 1]) {
+            throw "Milestones worksheet needs headers in this order: $($columns -join ', ')."
+        }
+    }
+    $milestones = [System.Collections.Generic.List[object]]::new()
+    for ($row = 2; $row -le $data.lastRow; $row++) {
+        $values = @(1..5 | ForEach-Object { $data.values[$row, $_] })
+        if (@($values | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) }).Count -eq 0) { continue }
+        foreach ($index in @(0, 1, 3)) {
+            if ($values[$index] -isnot [string] -or [string]::IsNullOrWhiteSpace($values[$index])) {
+                throw "Milestones row $row needs a valid solution, ID and scope."
+            }
+        }
+        $value = $values[2]
+        $target = [datetime]::MinValue
+        $maxSerial = 2958465 - $(if ($date1904) { 1462 } else { 0 })
+        if (($value -is [double] -or $value -is [int]) -and $value -ge 1 -and $value -le $maxSerial) {
+            $target = [datetime]::FromOADate([double]$value + $(if ($date1904) { 1462 } else { 0 }))
+        } elseif ($value -isnot [string] -or -not [datetime]::TryParseExact($value.Trim(), 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$target)) {
+            throw "Milestones row $row has an invalid date; use an Excel date or YYYY-MM-DD."
+        }
+        $categoryValue = $values[4]
+        if ($null -ne $categoryValue -and $categoryValue -isnot [string]) {
+            throw "Milestones row $row categories must be comma-separated text."
+        }
+        $categories = $null
+        if (-not [string]::IsNullOrWhiteSpace($categoryValue)) {
+            $categories = @($categoryValue.Split(',') | ForEach-Object { $_.Trim().ToLowerInvariant() })
+            if (@($categories | Where-Object { -not $_ }).Count) {
+                throw "Milestones row $row contains an empty category."
+            }
+        }
+        $milestones.Add([ordered]@{
+            solution = $values[0].Trim()
+            id = $values[1].Trim()
+            date = $target.ToString('yyyy-MM-dd')
+            scope = $values[3].Trim()
+            categories = $categories
+        })
+    }
+    return ,@($milestones.ToArray())
 }
 
 function Get-WorkbookData([string]$source, [string]$checkpointDate, [bool]$recalculate, [bool]$reschedule, [int]$progressStart = 40, [int]$progressEnd = 90) {
@@ -344,6 +397,7 @@ function Get-WorkbookData([string]$source, [string]$checkpointDate, [bool]$recal
         projects = @($projects.ToArray())
         tasks = @($tasks.ToArray())
     }
+    if ($reschedule) { $data['milestones'] = Get-Milestones $book $date1904 }
     if ($changes.Count) {
         $json = $data | ConvertTo-Json -Depth 8 -Compress
         [IO.File]::WriteAllText($temporary, "window.PORTAL_DATA = $json;`r`n", [Text.UTF8Encoding]::new($false))

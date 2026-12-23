@@ -11,6 +11,11 @@ const task = (fields = {}, solution = 'SOL2') => ({
   solution, category: 'Frame',
   fields: { TYPE: 'Production', DETAILS: 'Test task', 'PROD ASSIGNEE': 'A', STATUS: 'In Progress', 'PLAN START': '2026-12-07', 'PLAN END': '2026-12-18', ...fields }
 });
+const milestones = [
+  { solution: 'SOL2', id: 'M1', date: '2027-01-30', scope: 'Radiator', categories: ['radiator'] },
+  { solution: 'SOL3', id: 'M1', date: '2027-01-30', scope: 'All levels', categories: null },
+  { solution: 'SOL4', id: 'M1', date: '2026-12-30', scope: '2D', categories: ['2d'] }
+];
 test('publishing commits the approved master workbook and snapshots without unrelated files', { skip: process.platform !== 'win32' }, t => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'portal-publish-'));
   t.after(() => fs.rmSync(base, { recursive: true, force: true }));
@@ -288,6 +293,27 @@ test('progress status styling is case-insensitive and leaves other statuses neut
   assert.equal(statusClass('Not Started'), '');
   assert.equal(statusClass('constructor'), '');
 });
+test('milestone markers use latest workbook data and reject invalid dates', () => {
+  const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
+  const start = html.indexOf('  const milestoneTargets =');
+  const end = html.indexOf('  function setCategories()', start);
+  assert.ok(start >= 0 && end > start);
+  const select = new Function('window', '$', 'date', 'checkpointError', `
+    ${html.slice(start, end)}
+    return milestonesForSelection;
+  `);
+  const elements = { solution: { value: 'SOL3' }, category: { value: '__all__' }, 'portal-main': { hidden: false } };
+  let error = '';
+  const latest = [{ solution: 'SOL3', id: 'M1', date: '2027-03-15', scope: 'All', categories: null }];
+  const result = select({ PORTAL_DATA: { milestones: latest } }, id => elements[id],
+    value => /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(value) : null, message => { error = message; });
+  assert.equal(result()[0].date, '2027-03-15');
+  latest[0].date = 'invalid';
+  assert.equal(select({ PORTAL_DATA: { milestones: latest } }, id => elements[id],
+    value => /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(value) : null, message => { error = message; }), undefined);
+  assert.equal(elements['portal-main'].hidden, true);
+  assert.match(error, /Milestone data is missing or invalid/);
+});
 test('All solutions equally weights solution percentages in numbers and chart data', () => {
   const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
   const slice = (start, end) => html.slice(html.indexOf(start), html.indexOf(end, html.indexOf(start)));
@@ -304,7 +330,7 @@ test('All solutions equally weights solution percentages in numbers and chart da
     task({ TYPE: 'Subtask', STATUS: 'Done' }, 'SOL4')
   ] };
   $('solution').value = 'SOL2';
-  const api = new Function('data', '$', `
+  const api = new Function('data', '$', 'window', `
     ${slice('  const escape =', '  const checkpointSelect =')}
     const today=date('2026-12-11'), checkpointDate='', businessView=false;
     const projects=[{id:'SOL2'}, {id:'SOL3'}, {id:'SOL4'}];
@@ -319,7 +345,7 @@ test('All solutions equally weights solution percentages in numbers and chart da
     const renderTaskTable=()=>taskRenders++, renderStructureProgress=()=>{};
     ${slice('  function render() {', '  function renderTaskTable(')}
     return {setCategories,render,tasksForSelection,taskRenders:()=>taskRenders};
-  `)(data, $);
+  `)(data, $, { PORTAL_DATA: { milestones } });
   assert.equal($('solution').value, '__all__');
   api.setCategories();
   api.render();
@@ -336,6 +362,7 @@ test('All solutions equally weights solution percentages in numbers and chart da
   assert.match($('milestones').innerHTML, /SOL2 · Radiator/);
   assert.match($('milestones').innerHTML, /SOL3 · All levels/);
   assert.match($('milestones').innerHTML, /SOL4 · 2D/);
+  assert.match($('chart').innerHTML, /data-date="2027-01-30"/);
   for (const solution of ['SOL3', 'SOL2', '__all__']) {
     $('solution').value = solution;
     api.setCategories();
@@ -370,7 +397,7 @@ test('print report includes cumulative and individual charts with the same task 
     task({ TYPE: 'Subtask' }, 'SOL3'),
     task({ 'PLAN END': null }, 'SOL4')
   ] };
-  const buildReport = new Function('data', '$', 'document', 'calls', `
+  const buildReport = new Function('data', '$', 'document', 'calls', 'window', `
     ${slice('  const escape =', '  const checkpointSelect =')}
     const today=date('2026-12-11'), checkpointDate='', reportingWeek=weekForDate(today), reportingWeekEnding=today;
     const projects=['SOL2','SOL3','SOL4'].map(id=>({id,label:id}));
@@ -383,7 +410,7 @@ test('print report includes cumulative and individual charts with the same task 
     ${slice('  function overviewBox(', '  const pngUrls=')}
     buildPrintReport();
     return buildPrintReport;
-  `)(data, () => report, { createElement: makeElement }, calls);
+  `)(data, () => report, { createElement: makeElement }, calls, { PORTAL_DATA: { milestones } });
   const overview = report.children[0].querySelector('.schedule-overview').innerHTML;
   for (const label of ['All solutions', 'SOL2', 'SOL3', 'SOL4']) assert.match(overview, new RegExp(label));
   assert.equal(calls.length, report.children.length - 1);

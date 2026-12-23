@@ -85,9 +85,25 @@ try {
     $sheet.Rows.Item(13).Hidden = $true
     $sheet.Cells.Item(1048500, 40).NumberFormat = '0.00'
     $sheet.Cells.Item(2, 10).Formula = '=1/0'
+    $milestoneSheet = $book.Worksheets.Add()
+    $milestoneSheet.Name = 'Milestones'
+    $milestoneHeaders = @('Solution', 'ID', 'Date', 'Scope', 'Categories')
+    for ($column = 1; $column -le $milestoneHeaders.Count; $column++) { Set-Text $milestoneSheet 1 $column $milestoneHeaders[$column-1] }
+    Set-Text $milestoneSheet 2 1 'ALPHA'
+    Set-Text $milestoneSheet 2 2 'M1'
+    Set-Number $milestoneSheet 2 3 ([datetime]'2027-01-30').ToOADate()
+    Set-Text $milestoneSheet 2 4 'All'
+    Set-Text $milestoneSheet 3 1 'ALPHA'
+    Set-Text $milestoneSheet 3 2 'M2'
+    $milestoneSheet.Cells.Item(3, 3).NumberFormat = '@'
+    Set-Text $milestoneSheet 3 3 '2027-02-20'
+    Set-Text $milestoneSheet 3 4 'Selected'
+    Set-Text $milestoneSheet 3 5 ' Frame, Other '
+    $milestoneSheet.Rows.Item(3).Hidden = $true
     $excel.Calculation = -4135
     $excel.CalculateFullRebuild()
     $book.SaveAs($master, 51)
+    $milestoneSheet.Delete()
     $sheet.Cells.Item(1, 3).Value2 = 'DEV STATUS'
     $table.Resize($sheet.Range('A1:P12'))
     $sheet.Cells.Item(1, 15).Value2 = 'EFFORTS'
@@ -166,7 +182,7 @@ try {
     $excel = New-Object -ComObject Excel.Application
     $excel.Visible = $false; $excel.DisplayAlerts = $false; $excel.EnableEvents = $false; $excel.AutomationSecurity = 3
     $book = $excel.Workbooks.Open($master, 0, $true)
-    $sheet = $book.Worksheets.Item(1)
+    $sheet = $book.Worksheets.Item('ALPHA-Tasks')
     if (-not $sheet.ListObjects.Item('AlphaTasks').AutoFilter.Filters.Item(3).On -or -not $sheet.Rows.Item(13).Hidden) {
         throw 'Refresh changed the workbook filter or hidden rows.'
     }
@@ -190,6 +206,11 @@ try {
     $snapshot = [IO.File]::ReadAllText((Join-Path $src 'portal-data.js'))
     $data = ($snapshot -replace '^\s*window\.PORTAL_DATA\s*=\s*', '' -replace ';\s*$', '') | ConvertFrom-Json
     if ($data.tasks.Count -ne $cases.Count) { throw 'Bounded scan lost task rows outside the Excel table.' }
+    if ($data.milestones.Count -ne 2 -or $data.milestones[0].date -ne '2027-01-30' -or
+        $null -ne $data.milestones[0].categories -or $data.milestones[1].date -ne '2027-02-20' -or
+        ($data.milestones[1].categories -join ',') -ne 'frame,other') {
+        throw 'Refresh did not export milestone dates and categories, including hidden rows.'
+    }
     if ($data.tasks[0].fields.OWN_TOOL -ne '#DIV/0!' -or $data.tasks[0].errors -notcontains 'OWN_TOOL: #DIV/0!') {
         throw 'Bulk cell reads did not preserve Excel error diagnostics.'
     }
@@ -216,6 +237,38 @@ try {
     $index = ([IO.File]::ReadAllText($indexPath) -replace '^\s*window\.PORTAL_RETRO_INDEX\s*=\s*', '' -replace ';\s*$', '') | ConvertFrom-Json
     if (($index.date -join ',') -ne '2026-12-18,2026-12-11') { throw 'Checkpoint index does not include both dates in descending order.' }
     if ((Get-Item -LiteralPath $snapshotPath).LastWriteTimeUtc -ne $snapshotTime) { throw 'Adding a checkpoint rewrote the existing snapshot.' }
+    $currentSnapshot = Join-Path $src 'portal-data.js'
+    $currentHash = (Get-FileHash -LiteralPath $currentSnapshot -Algorithm SHA256).Hash
+    $excel = New-Object -ComObject Excel.Application
+    $excel.Visible = $false; $excel.DisplayAlerts = $false; $excel.EnableEvents = $false; $excel.AutomationSecurity = 3
+    $book = $excel.Workbooks.Open($master, 0, $false)
+    $milestoneSheet = $book.Worksheets.Item('Milestones')
+    Set-Number $milestoneSheet 2 3 ([datetime]'2027-03-15').ToOADate()
+    Set-Text $milestoneSheet 3 3 'invalid'
+    $book.Save(); $book.Close($false); $book = $null
+    $excel.Quit(); $excel = $null
+    $previousPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        $failureOutput = & powershell.exe -NoProfile -File (Join-Path $src 'refresh-portal.ps1') -SkipPublish 2>&1
+        $failureExit = $LASTEXITCODE
+    } finally { $ErrorActionPreference = $previousPreference }
+    if ($failureExit -eq 0 -or ($failureOutput -join "`n") -notmatch 'Milestones row 3 has an invalid date') {
+        throw 'Invalid milestone date was not reported.'
+    }
+    if ((Get-FileHash -LiteralPath $currentSnapshot -Algorithm SHA256).Hash -ne $currentHash) {
+        throw 'Invalid milestone date replaced the current snapshot.'
+    }
+    $excel = New-Object -ComObject Excel.Application
+    $excel.Visible = $false; $excel.DisplayAlerts = $false; $excel.EnableEvents = $false; $excel.AutomationSecurity = 3
+    $book = $excel.Workbooks.Open($master, 0, $false)
+    Set-Text ($book.Worksheets.Item('Milestones')) 3 3 '2027-02-20'
+    $book.Save(); $book.Close($false); $book = $null
+    $excel.Quit(); $excel = $null
+    & powershell.exe -NoProfile -File (Join-Path $src 'refresh-portal.ps1') -SkipPublish
+    if ($LASTEXITCODE -ne 0) { throw 'Refresh after changing a milestone failed.' }
+    $updated = ([IO.File]::ReadAllText($currentSnapshot) -replace '^\s*window\.PORTAL_DATA\s*=\s*', '' -replace ';\s*$', '') | ConvertFrom-Json
+    if ($updated.milestones[0].date -ne '2027-03-15') { throw 'Changed milestone date did not reach the portal snapshot.' }
     Write-Output 'Verified rescheduling, formulas, backups, failure handling, no-op refresh and new-only checkpoint generation.'
 } finally {
     if ($book) { $book.Close($false) }

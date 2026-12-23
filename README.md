@@ -180,7 +180,15 @@ New imports of legacy checkpoint workbooks normalize it to `STATUS` and omit
 the removed columns.
 
 Milestone markers are targets, not date overrides. Progress curves use the
-dates in the current saved master workbook. SOL2's approved phased dates have
+dates in the current saved master workbook. Edit milestone targets in the
+master workbook's `Milestones` worksheet, then save and run refresh. Its columns
+are `Solution`, `ID`, `Date`, `Scope`, and `Categories`, in that order. Enter
+an Excel date or `YYYY-MM-DD`; leave Categories blank for all categories or
+enter comma-separated category names. Filtered and hidden rows are included.
+Invalid milestone rows stop refresh before snapshots are replaced. Both latest
+and historical views show the latest master workbook's milestone targets.
+
+SOL2's approved phased dates have
 been restored: Radiator by 30 January 2027, Stack/EGM by 28 February, and other
 structures plus E2E/packaging by 31 March. The 11 structures without detailed
 tasks retain three March planning placeholders each. Current statuses,
@@ -197,8 +205,8 @@ The SOL2, SOL3 and SOL4 task tables share the same 22 columns and column order.
 The common schema includes `own_tool`, `MCP`, `skills`, `Prod Assignee`,
 `POC Assignee` and `STATUS`; existing `Region`, `INPUTS RECEIVED` and
 `OUTPUTS PRODUCED` columns are retained on all three sheets. The workbook
-contains only these task sheets; the portal does not use the former helper and
-pending-point sheets. Refresh validates the required task columns and exports
+also contains the `Milestones` sheet; the portal does not use the former helper
+and pending-point sheets. Refresh validates the required task columns and exports
 their uppercase field names.
 
 `Planned Elapsed Days` is calculated by the workbook as `PLAN END - PLAN START`
@@ -232,7 +240,7 @@ Node.js is needed for tests, not for the local Excel refresh.
 The JSON payload in `portal-data.js` has a nonempty `tasks` array; each task needs a `solution` string and
 `fields` object. An optional `projects` array supplies objects with string `id`
 and `label` and optional `categoryLabel`; otherwise project IDs are discovered
-from tasks. Optional `milestones` is an array of objects with `solution`, `id`,
+from tasks. `milestones` is an array of objects with `solution`, `id`,
 `date` (YYYY-MM-DD), `scope`, and `categories` (an array of lowercase category
 names or `null`). To convert a local JavaScript snapshot into JSON, remove its
 `window.PORTAL_DATA = ` prefix and trailing semicolon.

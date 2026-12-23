@@ -483,14 +483,15 @@
       return `<div class="return-project">${progressBox(p.label,production)}<div><label class="return-label" for="return-${escape(p.id)}">${escape(p.label)} return $</label><input class="return-input" id="return-${escape(p.id)}" data-project="${escape(p.id)}" type="text" inputmode="decimal" placeholder="Unset" value="${escape(returns[p.id] ?? '')}"></div></div>`;
     }).join('');
   }
-  const milestoneTargets = [
-    {solution:'SOL2', id:'M1', date:'2027-01-30', scope:'Radiator', categories:['radiator']},
-    {solution:'SOL2', id:'M2', date:'2027-02-28', scope:'Stack / EGM', categories:['stack','egm']},
-    {solution:'SOL2', id:'M3', date:'2027-03-31', scope:'All structures', categories:null},
-    {solution:'SOL3', id:'M1', date:'2026-12-30', scope:'All levels', categories:null},
-    {solution:'SOL4', id:'M1', date:'2026-12-30', scope:'2D', categories:['2d','2d-3d']},
-    {solution:'SOL4', id:'M2', date:'2027-02-28', scope:'3D', categories:['3d','2d-3d']}
-  ];
+  const milestoneTargets = window.PORTAL_DATA.milestones;
+  if (!Array.isArray(milestoneTargets) || milestoneTargets.some(m =>
+    !m || !['solution','id','scope'].every(key => typeof m[key] === 'string' && m[key].trim()) ||
+    !date(m.date) || (m.categories !== null && (!Array.isArray(m.categories) ||
+      m.categories.some(category => typeof category !== 'string' || !category.trim()))))) {
+    $('portal-main').hidden = true;
+    checkpointError('Milestone data is missing or invalid. Check the Milestones worksheet, run Refresh portal.cmd and reload this page.');
+    return;
+  }
   const milestonesForSelection = () => milestoneTargets.filter(m =>
     ($('solution').value === '__all__' || m.solution === $('solution').value) &&
     ($('category').value === '__all__' || m.categories === null || m.categories.includes($('category').value.trim().toLowerCase()))
