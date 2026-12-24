@@ -494,7 +494,7 @@ test('print report includes cumulative and individual charts with the same task 
   assert.match(pngReport.children[2].innerHTML, /Production schedule and business values/);
   assert.equal(calls.length, 4, 'PNG charts use full timelines without pagination');
 });
-test('table PNG uses Friday targets, current estimates, weighted contributions and all milestones', () => {
+test('table PNG matches portal and PDF progress as of the reporting date', () => {
   const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
   const slice = (start, end) => html.slice(html.indexOf(start), html.indexOf(end, html.indexOf(start)));
   const data = { tasks: ['SOL2', 'SOL3', 'SOL4'].map(id => task({
@@ -507,29 +507,52 @@ test('table PNG uses Friday targets, current estimates, weighted contributions a
     { solution: 'SOL2', id: 'M2', date: '2027-02-28' },
     { solution: 'SOL3', id: 'M1', date: '2026-12-30' }
   ];
-  const build = new Function('data', 'returns', 'projects', 'milestoneTargets', 'document', `
+  const makeElement = () => ({
+    innerHTML: '', children: [], queries: new Map(),
+    appendChild(child) { this.children.push(child); },
+    querySelector(selector) {
+      if (!this.queries.has(selector)) this.queries.set(selector, makeElement());
+      return this.queries.get(selector);
+    }
+  });
+  const api = new Function('data', 'returns', 'projects', 'milestoneTargets', 'document', `
     ${slice('  const escape =', '  const checkpointSelect =')}
-    const today=date('2026-12-23'), reportingWeekEnding=addDays(weekForDate(today).start,4);
+    const today=date('2026-12-23'), checkpointDate='', reportingWeek=weekForDate(today), reportingWeekEnding=addDays(reportingWeek.start,4);
     ${slice('  function metrics(', '  const points=')}
-    const money=n=>Number.isFinite(n) ? '$'+n.toFixed(2) : 'Unavailable';
-    ${slice('  function buildTablesReport()', '  function buildPrintReport(')}
-    return buildTablesReport;
-  `)(data, returns, projects, milestoneTargets, { createElement: () => ({}) });
-  let result = build().innerHTML;
+    ${slice('  const points=', '  function valueBox(')}
+    ${slice('  function progressBox(', '  function renderHeader()')}
+    const milestoneWithSolution=m=>m;
+    ${slice('  function chartHorizon(', '  function chart(')}
+    const chart=()=>{};
+    ${slice('  function overviewBox(', '  const pngUrls=')}
+    return {buildTablesReport,buildPrintReport,progressBox,metrics};
+  `)(data, returns, projects, milestoneTargets, { createElement: makeElement });
+  let result = api.buildTablesReport().innerHTML;
   assert.match(result, /2026 · Week 51[\s\S]*2026 · Week 52/);
-  assert.match(result, /<td class="actual">0\.0%<\/td><td>0\.0%<\/td><td class="actual">40\.0%<\/td><td>100\.0%<\/td>/);
-  assert.match(result, /SOL2<\/strong><span class="business-value">\$100\.00<\/span><\/td><td class="actual">10\.0<\/td><td>25\.0<\/td>/);
-  assert.match(result, /SOL3<\/strong><span class="business-value">\$200\.00<\/span><\/td><td class="actual">20\.0<\/td><td>50\.0<\/td>/);
+  assert.match(result, /<td class="actual">0\.0%<\/td><td>0\.0%<\/td><td class="actual">40\.0%<\/td><td>60\.0%<\/td>/);
+  assert.match(result, /SOL2<\/strong><span class="business-value">\$100\.00<\/span><\/td><td class="actual">10\.0<\/td><td>15\.0<\/td>/);
+  assert.match(result, /SOL3<\/strong><span class="business-value">\$200\.00<\/span><\/td><td class="actual">20\.0<\/td><td>30\.0<\/td>/);
   assert.match(result, /M1: 30 Jan 2027<br>M2: 28 Feb 2027/);
-  assert.match(result, /Overall Progress[\s\S]*40\.0<\/td><td>100\.0<\/td>/);
-  assert.match(result, /Actual progress is estimated as of 23 Dec 2026/);
+  assert.match(result, /Overall Progress[\s\S]*40\.0<\/td><td>60\.0<\/td>/);
+  assert.match(result, /Current actual estimates and targets are as of 23 Dec 2026/);
+  const report = makeElement();
+  api.buildPrintReport(report);
+  const overview = report.children[0].querySelector('.schedule-overview').innerHTML;
+  const business = report.children[0].querySelector('.business-overview').innerHTML;
+  for (const project of projects) {
+    const portal = api.progressBox(project.label, data.tasks.filter(t => t.solution === project.id), api.metrics(project));
+    assert.match(portal, /Actual est\.<\/span><b>40\.0%[\s\S]*Planned<\/span><b>60\.0%/);
+    assert.match(overview, new RegExp(`${project.label}[\\s\\S]*?40\\.0%[\\s\\S]*?60\\.0%`));
+  }
+  assert.match(business, /Portfolio[\s\S]*?40\.0%[\s\S]*?60\.0%/);
+  assert.match(business, /SOL2 contribution[\s\S]*?10\.0 pp[\s\S]*?15\.0 pp/);
   returns.SOL2 = 'invalid';
-  result = build().innerHTML;
+  result = api.buildTablesReport().innerHTML;
   assert.match(result, /Business table unavailable\. Enter a finite/);
   assert.match(result, /<td class="actual">—<\/td><td>—<\/td>/);
   returns.SOL2 = '100';
   data.tasks[2].fields['PLAN END'] = null;
-  result = build().innerHTML;
+  result = api.buildTablesReport().innerHTML;
   assert.match(result, /1 production task\(s\) excluded for invalid schedules/);
   assert.match(result, /Business table unavailable\. Business progress unavailable/);
 });

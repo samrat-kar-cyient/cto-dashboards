@@ -436,7 +436,10 @@
       const mean=key=>solutions.length ? solutions.reduce((sum,m)=>sum+m[key],0)/solutions.length : NaN;
       return {valid:solutions.flatMap(m=>m.valid),excluded:solutions.reduce((sum,m)=>sum+m.excluded,0),plan:mean('plan'),act:mean('act')};
     }
-    const production=data.tasks.filter(t=>t.solution===project.id && isProduction(t)), valid=production.filter(schedule);
+    return taskMetrics(data.tasks.filter(t=>t.solution===project.id && isProduction(t)),point);
+  }
+  function taskMetrics(production,point=today) {
+    const valid=production.filter(schedule);
     return {valid,excluded:production.length-valid.length,plan:valid.length ? valid.reduce((s,t)=>s+planned(t,point),0)/valid.length : NaN,
       act:valid.length ? valid.reduce((s,t)=>s+actual(t,point,today),0)/valid.length : NaN};
   }
@@ -489,14 +492,13 @@
   $('solution').innerHTML = '<option value="__all__">All</option>' + projects.map(p=>`<option value="${escape(p.id)}">${escape(p.label)}</option>`).join('');
   $('solution').value='__all__';
   function progressBox(label, production, totals=null) {
-    const valid=production.filter(schedule), excluded=production.length-valid.length;
-    const mean=fn=>totals ? totals[fn===planned?'plan':'act'] : valid.length ? valid.reduce((sum,t)=>sum+fn(t,today,today),0)/valid.length : NaN;
-    return `<div class="header-project"><strong>${escape(label)}</strong><div class="header-fraction"><div class="header-fraction-row"><span>Actual est.</span><b>${pct(mean(actual))}</b></div><div class="header-fraction-row"><span>Planned</span><b>${pct(mean(planned))}</b></div></div>${excluded ? `<div class="header-excluded">${excluded} excluded</div>` : ''}</div>`;
+    const {act,plan,excluded}=totals || taskMetrics(production);
+    return `<div class="header-project"><strong>${escape(label)}</strong><div class="header-fraction"><div class="header-fraction-row"><span>Actual est.</span><b>${pct(act)}</b></div><div class="header-fraction-row"><span>Planned</span><b>${pct(plan)}</b></div></div>${excluded ? `<div class="header-excluded">${excluded} excluded</div>` : ''}</div>`;
   }
   function renderHeader() {
     $('header-summary').innerHTML=projects.map(p=>{
       const production=data.tasks.filter(t=>t.solution===p.id && isProduction(t));
-      return `<div class="return-project">${progressBox(p.label,production)}<div><label class="return-label" for="return-${escape(p.id)}">${escape(p.label)} return $</label><input class="return-input" id="return-${escape(p.id)}" data-project="${escape(p.id)}" type="text" inputmode="decimal" placeholder="Unset" value="${escape(returns[p.id] ?? '')}"></div></div>`;
+      return `<div class="return-project">${progressBox(p.label,production,metrics(p))}<div><label class="return-label" for="return-${escape(p.id)}">${escape(p.label)} return $</label><input class="return-input" id="return-${escape(p.id)}" data-project="${escape(p.id)}" type="text" inputmode="decimal" placeholder="Unset" value="${escape(returns[p.id] ?? '')}"></div></div>`;
     }).join('');
   }
   const milestoneTargets = window.PORTAL_DATA.milestones;
@@ -578,8 +580,9 @@
     for (let d=first; d<=last; d=addDays(d,7)) {
       const current = addDays(d,-4)<=today && addDays(d,2)>=today;
       const point = current ? today : d;
-      const plan = measure ? measure(point).plan : tasks.length ? tasks.reduce((sum,t)=>sum+planned(t,point),0)/tasks.length : null;
-      const act = !tasks.length || addDays(d,-4)>today ? null : measure ? measure(point).act : tasks.reduce((sum,t)=>sum+actual(t,point,today),0)/tasks.length;
+      const values = measure ? measure(point) : tasks.length ? taskMetrics(tasks,point) : null;
+      const plan = values ? values.plan : null;
+      const act = !tasks.length || addDays(d,-4)>today ? null : values.act;
       weeks.push({d,current,plan,act});
     }
     const left=42, right=26;
@@ -636,7 +639,7 @@
     });
     chartElement.innerHTML=svg+'</svg>';
     if (!tasks.length) { weeksElement.innerHTML='<span>No production tasks with valid planned dates; milestone targets are shown above.</span>'; return; }
-    const mean = (fn,point) => measure ? measure(point)[fn===planned?'plan':'act'] : tasks.reduce((sum,t)=>sum+fn(t,point,today),0)/tasks.length;
+    const mean = (fn,point) => (measure ? measure(point) : taskMetrics(tasks,point))[fn===planned?'plan':'act'];
     const previous = addDays(friday(today),-7);
     weeksElement.innerHTML = `<span><strong>Previous week · ${escape(fmt(previous))}</strong> &nbsp; Planned ${pct(mean(planned,previous))} &nbsp; Actual estimate ${pct(mean(actual,previous))}</span>`+
       `<span><strong>Current week · ${escape(fmt(today))}</strong> &nbsp; Planned ${pct(mean(planned,today))} &nbsp; Actual estimate ${pct(mean(actual,today))}</span>`;
@@ -651,23 +654,21 @@
     report.className='png-tables';
     const previous=addDays(reportingWeekEnding,-7), current=reportingWeekEnding;
     const weekLabel=d=>`${weekForDate(d).key.replace('-W',' · Week ')}`;
-    const tablePct=value=>Number.isFinite(value) ? `${(value*100).toFixed(1)}%` : '—';
     const tablePoints=value=>Number.isFinite(value) ? (value*100).toFixed(1) : '—';
     const names={SOL2:'Civil Steel Structure',SOL3:'2D – 3D Conversion',SOL4:'Isometric Checking'};
     const projectLabel=p=>`<strong>${escape(p.label)}</strong>${names[p.id] ? `<br>${escape(names[p.id])}` : ''}`;
-    const w=weights(), now=weighted(today,w), target=weighted(current,w);
+    const w=weights(), now=weighted(today,w);
     const contributions=new Map((w.ok ? now.contributions : []).map(entry=>[entry.project.id,entry]));
-    const targets=new Map((w.ok ? target.contributions : []).map(entry=>[entry.project.id,entry]));
     const entries=new Map(w.entries.map(entry=>[entry.project.id,entry]));
     const scheduleRows=projects.map(p=>{
-      const before=metrics(p,previous), currentActual=metrics(p,today), currentTarget=metrics(p,current);
-      return `<tr><td>${projectLabel(p)}</td><td class="actual">${tablePct(before.act)}</td><td>${tablePct(before.plan)}</td><td class="actual">${tablePct(currentActual.act)}</td><td>${tablePct(currentTarget.plan)}</td></tr>`;
+      const before=metrics(p,previous), currentValues=metrics(p);
+      return `<tr><td>${projectLabel(p)}</td><td class="actual">${pct(before.act)}</td><td>${pct(before.plan)}</td><td class="actual">${pct(currentValues.act)}</td><td>${pct(currentValues.plan)}</td></tr>`;
     }).join('');
-    const before=metrics({id:'__all__'},previous), currentActual=metrics({id:'__all__'},today), currentTarget=metrics({id:'__all__'},current);
+    const before=metrics({id:'__all__'},previous), currentValues=metrics({id:'__all__'});
     const businessRows=projects.map(p=>{
       const entry=entries.get(p.id), amount=entry?.valid ? money(entry.value) : 'Unavailable';
       const dates=milestoneTargets.filter(m=>m.solution===p.id).map(m=>`${escape(m.id)}: ${escape(fmt(date(m.date)))}`).join('<br>') || '—';
-      return `<tr><td><strong>${escape(p.label)}</strong><span class="business-value">${escape(amount)}</span></td><td class="actual">${tablePoints(contributions.get(p.id)?.act)}</td><td>${tablePoints(targets.get(p.id)?.plan)}</td><td class="milestone-dates">${dates}</td></tr>`;
+      return `<tr><td><strong>${escape(p.label)}</strong><span class="business-value">${escape(amount)}</span></td><td class="actual">${tablePoints(contributions.get(p.id)?.act)}</td><td>${tablePoints(contributions.get(p.id)?.plan)}</td><td class="milestone-dates">${dates}</td></tr>`;
     }).join('');
     const total=w.entries.every(e=>e.valid) ? w.entries.reduce((sum,e)=>sum+e.value,0) : NaN;
     const excluded=projects.reduce((sum,p)=>sum+metrics(p).excluded,0);
@@ -675,11 +676,11 @@
       <table class="schedule-table"><colgroup><col style="width:29%"><col span="4" style="width:17.75%"></colgroup><thead>
       <tr><th rowspan="2">Production<br>Schedule</th><th colspan="2">${escape(weekLabel(previous))}</th><th colspan="2">${escape(weekLabel(current))}</th></tr>
       <tr class="subhead"><th>ACTUAL</th><th>TARGET</th><th>ACTUAL</th><th>TARGET</th></tr></thead><tbody>${scheduleRows}
-      <tr><td>Avg</td><td class="actual">${tablePct(before.act)}</td><td>${tablePct(before.plan)}</td><td class="actual">${tablePct(currentActual.act)}</td><td>${tablePct(currentTarget.plan)}</td></tr></tbody></table>
+      <tr><td>Avg</td><td class="actual">${pct(before.act)}</td><td>${pct(before.plan)}</td><td class="actual">${pct(currentValues.act)}</td><td>${pct(currentValues.plan)}</td></tr></tbody></table>
       <table class="business-table"><colgroup><col style="width:22%"><col span="2" style="width:14%"><col style="width:50%"></colgroup><thead>
       <tr><th>Business<br>Values</th><th>ACTUAL<br>(pp)</th><th>TARGET<br>(pp)</th><th>Milestone dates</th></tr></thead><tbody>${businessRows}
-      <tr><td><strong>Overall Progress</strong><span class="business-value">${escape(money(total))}</span></td><td class="actual">${tablePoints(now.act)}</td><td>${tablePoints(target.plan)}</td><td>—</td></tr></tbody></table></div>
-      <p class="report-note">Actual progress is estimated as of ${escape(fmt(today))}; previous-week actual is estimated for ${escape(fmt(previous))}. Targets are planned progress by Friday. Business values are weighted contributions in percentage points (pp), based on the entered dollar returns.${excluded ? ` ${excluded} production task(s) excluded for invalid schedules.` : ''}${w.ok ? '' : ` Business table unavailable. ${escape(w.message)}`}</p>`;
+      <tr><td><strong>Overall Progress</strong><span class="business-value">${escape(money(total))}</span></td><td class="actual">${tablePoints(now.act)}</td><td>${tablePoints(now.plan)}</td><td>—</td></tr></tbody></table></div>
+      <p class="report-note">Current actual estimates and targets are as of ${escape(fmt(today))}; previous-week values are as of ${escape(fmt(previous))}, with actuals estimated rather than saved history. Business values are weighted contributions in percentage points (pp), based on the entered dollar returns.${excluded ? ` ${excluded} production task(s) excluded for invalid schedules.` : ''}${w.ok ? '' : ` Business table unavailable. ${escape(w.message)}`}</p>`;
     return report;
   }
   function buildPrintReport(report=$('print-report'),png=false) {

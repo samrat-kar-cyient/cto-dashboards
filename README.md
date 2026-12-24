@@ -161,8 +161,9 @@ scope or task filters. Long timelines span multiple PDF report pages.
 Three PNG reports are generated locally: one cumulative All solutions graph with
 progress numbers, one image containing all individual solution graphs and
 their numbers together, and a production schedule and business values table.
-The table compares the previous and current ISO weeks: planned targets are as
-of each Friday, while the current actual is estimated as of the reporting date.
+The table compares the previous and current ISO weeks. Current actual estimates
+and planned targets use the reporting date, matching the portal and PDF;
+previous-week values use the previous Friday.
 Business figures are weighted contributions in percentage points using the
 entered dollar returns; all current master-workbook milestone dates are listed.
 All PNGs are 1920 x 1080 (16:9), sized for one widescreen
