@@ -168,9 +168,9 @@ Business figures are weighted contributions in percentage points using the
 entered dollar returns; all current master-workbook milestone dates are listed.
 All PNGs are 1920 x 1080 (16:9), sized for one widescreen
 PowerPoint slide each. The combined image uses compact, vertically stacked charts;
-full timelines are retained without splitting into pages. Select a PNG in
-the ribbon's **Reports** dropdown (**All (PNG)**, **SOL2/3/4**, or **Tables**) and click the
-download icon (**Download selected PNG**). The ribbon also uses icons with
+full timelines are retained without splitting into pages. After generation, click
+the ribbon's **Download all PNG reports** icon to download all three files. Allow
+multiple downloads if your browser prompts you. The ribbon also uses icons with
 tooltips for **Business view** and **Status Export**. The browser's print
 dialog opens after generation; choose Save as PDF for the PDF.
 No external rendering service or upload is used. The browser's own Print command

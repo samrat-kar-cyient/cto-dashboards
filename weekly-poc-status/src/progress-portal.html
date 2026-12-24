@@ -16,8 +16,6 @@
   .header-actions .icon-button { width:32px; height:32px; padding:0; flex:none; display:grid; place-items:center; }
   .icon-button svg { width:18px; height:18px; }
   .header-actions button { white-space:nowrap; }
-  .header-actions .scope-filters { flex-wrap:nowrap; align-items:center; gap:6px; }
-  .header-actions .scope-filters select { min-width:0; width:105px; }
   .refresh-date { font-size:13px; font-weight:600; white-space:nowrap; flex:none; }
   .checkpoint-picker { flex:none; margin-left:auto; }
   .checkpoint-picker label { color:#e7f2fa; margin-bottom:3px; }
@@ -208,12 +206,9 @@
     <button class="export-button icon-button" id="export-pdf" type="button" aria-label="Status Export" title="Status Export - generate PNG reports and open Print / Save as PDF">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H5v20h14V7zM14 2v6h5M8 17v-3m4 3v-6m4 6v-3"/></svg>
     </button>
-    <div id="export-downloads" class="scope-filters" hidden>
-      <div><label for="export-report">Reports</label><select id="export-report"></select></div>
-      <button class="export-button icon-button" id="download-report" type="button" aria-label="Download selected PNG" title="Download selected PNG">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>
-      </button>
-    </div>
+    <button class="export-button icon-button" id="download-reports" type="button" aria-label="Download all PNG reports" title="Download all PNG reports" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>
+    </button>
   </div>
 </header>
 <div class="checkpoint-state" id="checkpoint-state" role="status"></div>
@@ -753,7 +748,7 @@
       report.appendChild(buildTablesReport());
     }
   }
-  const pngUrls=[];
+  const pngDownloads=[];
   async function generateReportPngs() {
     const report=document.createElement('div');
     buildPrintReport(report,true);
@@ -764,15 +759,15 @@
     ).join('\n');
     const width=1920, slideHeight=1080;
     const reportTypes=[
-      {label:'All solutions - cumulative',shortLabel:'All (PNG)',suffix:'all-solutions',footer:'Blue: Planned · Orange: Actual estimate · Purple: Milestone · Equal weight per solution; equal task weights within solutions. Actual history is estimated.'},
-      {label:'Individual solutions - combined',shortLabel:'SOL2/3/4',suffix:'individual-solutions',footer:'Blue: Planned · Orange: Actual estimate · Purple: Milestone · Equal weight per solution; equal task weights within solutions. Actual history is estimated.'},
-      {label:'Production and business tables',shortLabel:'Tables',suffix:'tables',footer:''}
+      {label:'All solutions - cumulative',suffix:'all-solutions',footer:'Blue: Planned · Orange: Actual estimate · Purple: Milestone · Equal weight per solution; equal task weights within solutions. Actual history is estimated.'},
+      {label:'Individual solutions - combined',suffix:'individual-solutions',footer:'Blue: Planned · Orange: Actual estimate · Purple: Milestone · Equal weight per solution; equal task weights within solutions. Actual history is estimated.'},
+      {label:'Production and business tables',suffix:'tables',footer:''}
     ];
     if (pages.length!==reportTypes.length) throw new Error('Unexpected PNG report layout.');
     const downloads=[];
     try {
       for (const [index,page] of pages.entries()) {
-        const {label,shortLabel,suffix,footer:footerText}=reportTypes[index];
+        const {label,suffix,footer:footerText}=reportTypes[index];
         $('export-status').textContent=`Generating ${label} PNG...`;
         const content=document.createElementNS('http://www.w3.org/1999/xhtml','div');
         content.setAttribute('class','print-report png-report');
@@ -813,26 +808,25 @@
         context.drawImage(image,(width-width*fit)/2,0,width*fit,slideHeight);
         const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
         if (!blob) throw new Error(`Could not encode PNG for report page ${index+1}.`);
-        downloads.push({url:URL.createObjectURL(blob),name:`${printFilenameTitle}-${suffix}.png`,label,shortLabel});
+        downloads.push({url:URL.createObjectURL(blob),name:`${printFilenameTitle}-${suffix}.png`});
       }
     } catch (error) {
       for (const download of downloads) URL.revokeObjectURL(download.url);
       throw error;
     }
-    for (const url of pngUrls) URL.revokeObjectURL(url);
-    pngUrls.length=0;
-    $('export-report').replaceChildren();
-    for (const download of downloads) {
-      pngUrls.push(download.url);
-      const option=document.createElement('option');
-      option.value=download.url;
-      option.textContent=download.shortLabel;
-      option.title=`${download.label} (PNG)`;
-      option.dataset.filename=download.name;
-      $('export-report').appendChild(option);
+    for (const download of pngDownloads) URL.revokeObjectURL(download.url);
+    pngDownloads.splice(0,pngDownloads.length,...downloads);
+    $('download-reports').hidden=false;
+    $('export-status').textContent='PNG reports are ready to download. Choose Save as PDF in the print dialog.';
+  }
+  function downloadReportPngs() {
+    for (const download of pngDownloads) {
+      const link=document.createElement('a');
+      link.href=download.url;
+      link.download=download.name;
+      link.click();
     }
-    $('export-downloads').hidden=false;
-    $('export-status').textContent='Reports ready in the Reports dropdown. Choose Save as PDF in the print dialog.';
+    $('export-status').textContent='PNG downloads requested. Allow multiple downloads if your browser prompts you.';
   }
   function render() {
     const selected=tasksForSelection(), production=selected.filter(isProduction), valid=production.filter(schedule), invalid=production.length-valid.length;
@@ -961,14 +955,7 @@
       $('export-pdf').disabled=false;
     }
   });
-  $('download-report').addEventListener('click',()=>{
-    const option=$('export-report').selectedOptions[0];
-    if (!option) return;
-    const link=document.createElement('a');
-    link.href=option.value;
-    link.download=option.dataset.filename;
-    link.click();
-  });
+  $('download-reports').addEventListener('click',downloadReportPngs);
   $('business-view').addEventListener('click',()=>{businessView=!businessView;render();});
   $('header-summary').addEventListener('input',event=>{
     if (!event.target.matches('.return-input')) return;

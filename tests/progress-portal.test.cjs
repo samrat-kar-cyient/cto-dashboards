@@ -458,7 +458,7 @@ test('print report includes cumulative and individual charts with the same task 
     ${slice('  const milestoneTargets =', '  const milestonesForSelection =')}
     ${slice('  function chartHorizon(', '  function chart(')}
     const chart=(tasks,milestones,element,weeks,width,range,measure)=>calls.push({tasks,milestones,range,totals:measure?.(today),previous:measure?.(date('2026-12-08'))});
-    ${slice('  function overviewBox(', '  const pngUrls=')}
+    ${slice('  function overviewBox(', '  const pngDownloads=')}
     buildPrintReport();
     return buildPrintReport;
   `)(data, () => report, { createElement: makeElement }, calls, { PORTAL_DATA: { milestones } });
@@ -524,7 +524,7 @@ test('table PNG matches portal and PDF progress as of the reporting date', () =>
     const milestoneWithSolution=m=>m;
     ${slice('  function chartHorizon(', '  function chart(')}
     const chart=()=>{};
-    ${slice('  function overviewBox(', '  const pngUrls=')}
+    ${slice('  function overviewBox(', '  const pngDownloads=')}
     return {buildTablesReport,buildPrintReport,progressBox,metrics};
   `)(data, returns, projects, milestoneTargets, { createElement: makeElement });
   let result = api.buildTablesReport().innerHTML;
@@ -556,9 +556,12 @@ test('table PNG matches portal and PDF progress as of the reporting date', () =>
   assert.match(result, /1 production task\(s\) excluded for invalid schedules/);
   assert.match(result, /Business table unavailable\. Business progress unavailable/);
 });
-test('PNG export produces slide-sized reports in a dropdown and cleans up on encoding failure', async () => {
+test('one button downloads all slide-sized PNG reports and retains them on encoding failure', async () => {
   const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
-  const start = html.indexOf('  const pngUrls='), end = html.indexOf('  function render()', start);
+  const start = html.indexOf('  const pngDownloads='), end = html.indexOf('  function render()', start);
+  assert.match(html, /id="download-reports"[^>]*aria-label="Download all PNG reports"[^>]*hidden/);
+  assert.match(html, /\$\('download-reports'\)\.addEventListener\('click',downloadReportPngs\)/);
+  assert.doesNotMatch(html, /id="export-report"/);
   const elements = new Map(), revoked = [];
   const $ = id => {
     if (!elements.has(id)) elements.set(id, {
@@ -569,7 +572,7 @@ test('PNG export produces slide-sized reports in a dropdown and cleans up on enc
     return elements.get(id);
   };
   let encoded = 0, failAt = 0, measuredHeight = 900;
-  const drawings = [];
+  const drawings = [], clicked = [];
   class Style { cssText = 'body { color: black; }'; }
   class Media {}
   const document = {
@@ -580,6 +583,7 @@ test('PNG export produces slide-sized reports in a dropdown and cleans up on enc
       getBoundingClientRect: () => ({ height: measuredHeight })
     }),
     createElement(tag) {
+      if (tag === 'a') return { click() { clicked.push({ url: this.href, name: this.download }); } };
       if (tag === 'canvas') return {
         getContext: () => ({ fillRect() {}, drawImage(...args) { drawings.push(args.slice(1)); } }),
         toBlob(resolve, mime) {
@@ -596,24 +600,29 @@ test('PNG export produces slide-sized reports in a dropdown and cleans up on enc
       };
     }
   };
-  const generate = new Function('$', 'document', 'CSSStyleRule', 'CSSMediaRule', 'XMLSerializer', 'Image', 'URL', `
+  const api = new Function('$', 'document', 'CSSStyleRule', 'CSSMediaRule', 'XMLSerializer', 'Image', 'URL', `
     const printFilenameTitle='report-W51';
     const buildPrintReport=(report,png)=>{
       if (!png) throw new Error('Expected PNG layout');
       report.children=[1,2,3].map(n=>({cloneNode:()=>({page:n})}));
     };
     ${html.slice(start, end)}
-    return generateReportPngs;
+    return {generateReportPngs,downloadReportPngs};
   `)($, document, Style, Media, class { serializeToString() { return '<div />'; } },
     class { set src(value) { assert.match(value, /^data:image\/svg\+xml/); this.onload(); } },
     { createObjectURL: () => `blob:${encoded}`, revokeObjectURL: url => revoked.push(url) });
-  await generate();
-  assert.deepEqual($('export-report').children.map(option => option.dataset.filename),
-    ['report-W51-all-solutions.png', 'report-W51-individual-solutions.png', 'report-W51-tables.png']);
-  assert.equal($('export-downloads').hidden, false);
+  await api.generateReportPngs();
+  assert.equal($('download-reports').hidden, false);
+  api.downloadReportPngs();
+  assert.deepEqual(clicked, [
+    {url:'blob:1', name:'report-W51-all-solutions.png'},
+    {url:'blob:2', name:'report-W51-individual-solutions.png'},
+    {url:'blob:3', name:'report-W51-tables.png'}
+  ]);
+  assert.match($('export-status').textContent, /Allow multiple downloads/);
   assert.deepEqual(drawings[0], [0, 0, 1920, 1080]);
   measuredHeight = 1800;
-  await generate();
+  await api.generateReportPngs();
   const [left, top, width, height] = drawings[3];
   assert.ok(left > 0 && width < 1920, 'Oversized content is scaled without cropping');
   assert.equal(top, 0);
@@ -621,9 +630,11 @@ test('PNG export produces slide-sized reports in a dropdown and cleans up on enc
   assert.equal(left * 2 + width, 1920);
   assert.deepEqual(revoked, ['blob:1', 'blob:2', 'blob:3']);
   failAt = encoded + 3;
-  await assert.rejects(generate, /Could not encode PNG for report page 3/);
+  await assert.rejects(api.generateReportPngs, /Could not encode PNG for report page 3/);
   assert.deepEqual(revoked.slice(-2), ['blob:7', 'blob:8']);
-  assert.equal($('export-report').children.length, 3, 'Previous successful reports remain available');
+  clicked.length = 0;
+  api.downloadReportPngs();
+  assert.deepEqual(clicked.map(item => item.url), ['blob:4', 'blob:5', 'blob:6'], 'Previous successful reports remain available');
 });
 test('structure progress counts all task rows, escapes cells and shows only latest SOL2', () => {
   const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
