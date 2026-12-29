@@ -480,6 +480,46 @@ function Get-CheckpointDate([string]$value) {
     return $parsed.ToString('yyyy-MM-dd')
 }
 
+function Prepare-HistorySnapshots([string]$historyPath, [string]$staging, [string]$destination, [datetime]$today) {
+    if (-not (Test-Path -LiteralPath $historyPath -PathType Leaf)) {
+        if ((Test-Path -LiteralPath $destination -PathType Leaf) -and
+            [IO.File]::ReadAllText($destination) -match '"historyRequired"\s*:\s*true') {
+            throw 'The historical baseline is missing; restore history.js before refreshing.'
+        }
+        return $false
+    }
+    $text = [IO.File]::ReadAllText($historyPath)
+    if ($text -notmatch '^\s*window\.PORTAL_HISTORY\s*=\s*([\s\S]*?)\s*;\s*$') { throw 'Invalid historical baseline file.' }
+    $history = $Matches[1] | ConvertFrom-Json
+    if (-not ($history.periods -is [array]) -or $history.periods.Count -eq 0) { throw 'Historical baseline has no periods.' }
+    $lastBefore = ''
+    foreach ($period in $history.periods) {
+        $before = Get-CheckpointDate ([string]$period.before)
+        $beforeDate = [datetime]::ParseExact($before, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
+        if ($beforeDate.DayOfWeek -ne [DayOfWeek]::Monday -or ($lastBefore -and $before -le $lastBefore) -or
+            -not ($period.tasks -is [array]) -or $period.tasks.Count -eq 0) {
+            throw 'Historical baseline periods must have ordered Monday boundaries and tasks.'
+        }
+        if ($period.mode -eq 'fixed') { $null = Get-CheckpointDate ([string]$period.asOfDate) }
+        elseif ($period.mode -ne 'week-end') { throw 'Historical baseline has an invalid calculation mode.' }
+        $lastBefore = $before
+    }
+    $monday = $today.Date.AddDays(-(([int]$today.DayOfWeek + 6) % 7)).ToString('yyyy-MM-dd')
+    if ($lastBefore -gt $monday) { throw 'Historical baseline extends into a future reporting week.' }
+    if ($lastBefore -lt $monday) {
+        if (-not (Test-Path -LiteralPath $destination -PathType Leaf)) { throw 'Cannot preserve completed weeks without the previous portal snapshot.' }
+        $previousText = [IO.File]::ReadAllText($destination)
+        if ($previousText -notmatch '^\s*window\.PORTAL_DATA\s*=\s*([\s\S]*?)\s*;\s*$') { throw 'Cannot preserve completed weeks: previous portal snapshot is invalid.' }
+        $previous = $Matches[1] | ConvertFrom-Json
+        if (-not ($previous.tasks -is [array]) -or $previous.tasks.Count -eq 0) { throw 'Cannot preserve completed weeks: previous portal snapshot has no tasks.' }
+        $period = [pscustomobject]@{ before = $monday; mode = 'week-end'; tasks = @($previous.tasks) }
+        $history.periods = @($history.periods) + @($period)
+        $json = ConvertTo-Json -InputObject $history -Depth 10 -Compress
+        [IO.File]::WriteAllText((Join-Path $staging 'history.js'), "window.PORTAL_HISTORY = $json;`r`n", [Text.UTF8Encoding]::new($false))
+    }
+    return $true
+}
+
 function Get-StructureData([string]$source) {
     $book = $null
     try {
@@ -615,6 +655,7 @@ try {
         $archiveDates[$date] = $true
         Write-RefreshStep "Prepared checkpoint $date with $($data.tasks.Count) tasks from saved workbook values."
     }
+    $preserveHistory = Prepare-HistorySnapshots (Join-Path $retroDirectory 'history.js') $staging $destination (Get-Date)
     Write-RefreshStep 'Preparing structure progress snapshot.' 25
     $structureData = Get-StructureData $structureSource
     $structureJson = $structureData | ConvertTo-Json -Depth 8 -Compress
@@ -622,6 +663,7 @@ try {
     Write-RefreshStep "Prepared structure snapshot with $($structureData.rows.Count) row(s)." 40
     Write-RefreshStep 'Preparing current portal snapshot.' 40
     $data = Get-WorkbookData $source '' $true $true
+    if ($preserveHistory) { $data['historyRequired'] = $true }
     $json = $data | ConvertTo-Json -Depth 8 -Compress
     [System.IO.File]::WriteAllText($temporary, "window.PORTAL_DATA = $json;`r`n", [System.Text.UTF8Encoding]::new($false))
     Write-RefreshStep "Prepared current portal snapshot with $($data.tasks.Count) task(s)." 92

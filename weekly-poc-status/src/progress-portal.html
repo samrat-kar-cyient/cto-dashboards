@@ -237,7 +237,7 @@
     <h2>Milestones</h2>
     <p class="muted">Target dates for the selected solution and category.</p>
     <div class="milestones" id="milestones"></div>
-    <div class="method">Schedule progress follows equally weighted production tasks within each solution; All solutions averages the solutions' percentages with equal weight. Informational subtasks and invalid schedules are excluded. Business view averages each project's overall progress using its dollar-return share, independent of scope filters. Contributions are percentage points of portfolio completion, not a project's intrinsic completion. Actual history is estimated from current status and dates, not saved history. Dollar returns are saved locally in this browser; no workbook edits or uploads.</div>
+    <div class="method">Production tasks have equal weight within each solution; All solutions averages the solutions equally. After a scope change would reduce planned progress, the remaining plan is rebased from the preserved previous-week value. Actuals remain based on current task weights, so a gap can also reflect the scope change. Informational subtasks and invalid schedules are excluded. Business view uses dollar-return weights, independent of scope filters. Historical actuals are estimates. Dollar returns are saved locally in this browser; no workbook edits or uploads.</div>
   </section>
   <section class="section card" id="task-section">
     <div class="section-head"><div><h2>Detailed tasks</h2><p class="muted" id="task-count" aria-live="polite"></p></div></div>
@@ -265,6 +265,7 @@
 <div class="print-report" id="print-report"></div>
 <script src="portal-data.js"></script>
 <script src="retro/index.js"></script>
+<script src="retro/history.js"></script>
 <script src="structure-data.js"></script>
 <script>
 (async () => {
@@ -364,6 +365,23 @@
     window.location.href = url.href;
   });
   const checkpointDate = new URLSearchParams(window.location.search).get('checkpoint') || '';
+  if (!checkpointDate && data.historyRequired) {
+    const history=window.PORTAL_HISTORY;
+    let previous=null;
+    const invalid=!history || !Array.isArray(history.periods) || !history.periods.length || history.periods.some(period=>{
+      const before=period && date(period.before);
+      const bad=!before || before.getDay()!==1 || (previous && before<=previous) ||
+        !Array.isArray(period.tasks) || !period.tasks.length ||
+        (period.mode!=='week-end' && !(period.mode==='fixed' && date(period.asOfDate)));
+      previous=before;
+      return bad;
+    });
+    if (invalid) {
+      checkpointError('The required historical baseline is missing or invalid. Restore it and refresh the dashboard.');
+      return;
+    }
+    data.history=history;
+  }
   if (checkpointDate) {
     if (!checkpoints.some(item => item.date === checkpointDate)) {
       checkpointError('The selected checkpoint is unavailable. Select Latest data or another reporting week.');
@@ -425,18 +443,48 @@
       returns=Object.assign(Object.create(null),defaultReturns,parsed);
     }
   } catch (error) { storageError=`Cannot load dollar returns: ${error.message}. Re-enter values; local persistence may be unavailable.`; }
-  function metrics(project,point=today) {
+  function metrics(project,point=today,selectedCategory='__all__') {
     if (project.id==='__all__') {
-      const solutions=projects.map(p=>metrics(p,point));
+      const solutions=projects.map(p=>metrics(p,point,selectedCategory));
       const mean=key=>solutions.length ? solutions.reduce((sum,m)=>sum+m[key],0)/solutions.length : NaN;
       return {valid:solutions.flatMap(m=>m.valid),excluded:solutions.reduce((sum,m)=>sum+m.excluded,0),plan:mean('plan'),act:mean('act')};
     }
-    return taskMetrics(data.tasks.filter(t=>t.solution===project.id && isProduction(t)),point);
+    const periods=!checkpointDate && data.history ? data.history.periods : [];
+    const period=periods.find(p=>point<date(p.before));
+    const source=period || data;
+    const pastWeek=!checkpointDate && data.history && point<weekForDate(today).start;
+    const calculationDate=period?.mode==='fixed' ? date(period.asOfDate) : pastWeek ? point : today;
+    const select=tasks=>tasks.filter(t=>t.solution===project.id && isProduction(t) &&
+      (selectedCategory==='__all__' || category(t)===selectedCategory));
+    const tasks=select(source.tasks);
+    const result=taskMetrics(tasks,point,calculationDate);
+    const sources=[...periods,data], sourceIndex=period ? periods.indexOf(period) : periods.length;
+    function planAt(index,at) {
+      const current=select(sources[index].tasks);
+      const raw=taskMetrics(current,at,calculationDate).plan;
+      if (!index || !Number.isFinite(raw)) return raw;
+      const previous=select(sources[index-1].tasks);
+      if (!previous.length) return raw;
+      const boundary=addDays(date(periods[index-1].before),-3);
+      const baseline=planAt(index-1,boundary);
+      const start=taskMetrics(current,boundary,calculationDate).plan;
+      if (!Number.isFinite(baseline) || !Number.isFinite(start)) return NaN;
+      if (start>=baseline) return raw;
+      if (baseline>=1) return NaN;
+      return baseline+(1-baseline)*(raw-start)/(1-start);
+    }
+    if (sourceIndex) result.plan=planAt(sourceIndex,point);
+    return result;
   }
-  function taskMetrics(production,point=today) {
+  function historyTasksFor(project,selectedCategory='__all__') {
+    return (!checkpointDate && data.history ? data.history.periods.flatMap(p=>p.tasks) : []).filter(t=>
+      (project.id==='__all__' || t.solution===project.id) && isProduction(t) && schedule(t) &&
+      (selectedCategory==='__all__' || category(t)===selectedCategory));
+  }
+  function taskMetrics(production,point=today,actualAsOf=today) {
     const valid=production.filter(schedule);
     return {valid,excluded:production.length-valid.length,plan:valid.length ? valid.reduce((s,t)=>s+planned(t,point),0)/valid.length : NaN,
-      act:valid.length ? valid.reduce((s,t)=>s+actual(t,point,today),0)/valid.length : NaN};
+      act:valid.length ? valid.reduce((s,t)=>s+actual(t,point,actualAsOf),0)/valid.length : NaN};
   }
   function weights() {
     const entries=projects.map(p=>{
@@ -450,7 +498,7 @@
     if (!Number.isFinite(total)) return {ok:false,message:'Cumulative dollar return is too large. Reduce values to a finite total.',entries};
     if (total<=0) return {ok:false,message:'Cumulative dollar return is zero. At least one project must have a positive return.',entries};
     const unavailable=entries.filter(e=>e.value>0 && !Number.isFinite(metrics(e.project).plan));
-    if (unavailable.length) return {ok:false,message:`Business progress unavailable: ${unavailable.map(e=>e.project.label).join(', ')} has a positive return but no valid scheduled production tasks.`,entries};
+    if (unavailable.length) return {ok:false,message:`Business progress unavailable: ${unavailable.map(e=>e.project.label).join(', ')} has no valid schedule or cannot be rebased from a completed baseline.`,entries};
     return {ok:true,total,entries:entries.map(e=>({...e,share:e.value/total}))};
   }
   function weighted(point=today,w=weights()) {
@@ -555,29 +603,29 @@
     select.innerHTML='<option value="__all__">All completion weeks</option>'+values.map(week=>`<option value="${escape(week.key)}">${escape(week.label)}</option>`).join('');
     select.value=previous;
   }
-  function chartHorizon(tasks, milestones) {
-    if (!tasks.length && !milestones.length) return null;
-    const firstDate = new Date(Math.min(...tasks.map(t=>schedule(t).start.getTime()),...milestones.map(m=>date(m.date).getTime()),today.getTime()));
+  function chartHorizon(tasks, milestones, historicalTasks=[]) {
+    if (!tasks.length && !historicalTasks.length && !milestones.length) return null;
+    const firstDate = new Date(Math.min(...tasks.map(t=>schedule(t).start.getTime()),...historicalTasks.map(t=>schedule(t).start.getTime()),...milestones.map(m=>date(m.date).getTime()),today.getTime()));
     let first = friday(firstDate);
     if (first > firstDate) first = addDays(first,-7);
     const last = friday(new Date(Math.max(...tasks.map(t=>schedule(t).end.getTime()),...milestones.map(m=>date(m.date).getTime()),today.getTime())));
     return {first,last};
   }
-  function chart(tasks, milestones, chartElement=$('chart'), weeksElement=$('weeks'), chartWidth=null, range=null, measure=null, plotHeight=null) {
-    if (measure && !Number.isFinite(measure(today).plan)) {
-      chartElement.innerHTML='<div class="empty">Progress unavailable: every solution needs at least one valid scheduled production task.</div>';
+  function chart(tasks, milestones, chartElement=$('chart'), weeksElement=$('weeks'), chartWidth=null, range=null, measure=null, plotHeight=null, historicalTasks=[]) {
+    if (measure && tasks.length && !Number.isFinite(measure(today).plan)) {
+      chartElement.innerHTML='<div class="empty">Progress unavailable: every solution needs a valid schedule and a baseline that can be rebased.</div>';
       weeksElement.innerHTML='';
       return;
     }
-    if (!tasks.length && !milestones.length) { chartElement.innerHTML='<div class="empty">No production tasks with valid planned dates or milestones in this selection.</div>'; weeksElement.innerHTML=''; return; }
-    const {first,last} = range || chartHorizon(tasks,milestones);
+    if (!tasks.length && !historicalTasks.length && !milestones.length) { chartElement.innerHTML='<div class="empty">No production tasks with valid planned dates or milestones in this selection.</div>'; weeksElement.innerHTML=''; return; }
+    const {first,last} = range || chartHorizon(tasks,milestones,historicalTasks);
     const weeks=[];
     for (let d=first; d<=last; d=addDays(d,7)) {
       const current = addDays(d,-4)<=today && addDays(d,2)>=today;
       const point = current ? today : d;
       const values = measure ? measure(point) : tasks.length ? taskMetrics(tasks,point) : null;
-      const plan = values ? values.plan : null;
-      const act = !tasks.length || addDays(d,-4)>today ? null : values.act;
+      const plan = values && Number.isFinite(values.plan) ? values.plan : null;
+      const act = (!tasks.length && !historicalTasks.length) || addDays(d,-4)>today || !values || !Number.isFinite(values.act) ? null : values.act;
       weeks.push({d,current,plan,act});
     }
     const left=42, right=26;
@@ -606,7 +654,11 @@
       const name = [m.id,m.scope].filter(Boolean).join(' · '), label = `${name} · ${fmt(target)}`;
       svg+=`<g class="milestone-marker" data-milestone="${escape(m.id)}" data-date="${escape(m.date)}"><title>${escape(label)}</title><line class="milestone-line" x1="${mx}" y1="${top}" x2="${mx}" y2="${height-bottom}"/><text class="milestone-label" x="${labelX}" y="${16+lane*38}" text-anchor="middle">${escape(name)}</text><text class="milestone-label" x="${labelX}" y="${31+lane*38}" text-anchor="middle">${escape(fmt(target))}</text></g>`;
     });
-    const path=(key)=>weeks.map((w,i)=>w[key]===null?'':`${i===0?'M':'L'}${x(i).toFixed(1)},${y(w[key]).toFixed(1)}`).join(' ');
+    const path=(key)=>{ let started=false; return weeks.map((w,i)=>{
+      if (w[key]===null) { started=false; return ''; }
+      const command=started ? 'L' : 'M'; started=true;
+      return `${command}${x(i).toFixed(1)},${y(w[key]).toFixed(1)}`;
+    }).join(' '); };
     svg+=`<path class="line-plan" d="${path('plan')}"/><path class="line-actual" d="${path('act')}"/>`;
     const boxes=[];
     weeks.forEach((w,i)=>{
@@ -633,7 +685,7 @@
       }
     });
     chartElement.innerHTML=svg+'</svg>';
-    if (!tasks.length) { weeksElement.innerHTML='<span>No production tasks with valid planned dates; milestone targets are shown above.</span>'; return; }
+    if (!tasks.length && !historicalTasks.length) { weeksElement.innerHTML='<span>No production tasks with valid planned dates; milestone targets are shown above.</span>'; return; }
     const mean = (fn,point) => (measure ? measure(point) : taskMetrics(tasks,point))[fn===planned?'plan':'act'];
     const previous = addDays(friday(today),-7);
     weeksElement.innerHTML = `<span><strong>Previous week · ${escape(fmt(previous))}</strong> &nbsp; Planned ${pct(mean(planned,previous))} &nbsp; Actual estimate ${pct(mean(actual,previous))}</span>`+
@@ -675,7 +727,7 @@
       <table class="business-table"><colgroup><col style="width:22%"><col span="2" style="width:14%"><col style="width:50%"></colgroup><thead>
       <tr><th>Business<br>Values</th><th>ACTUAL<br>(pp)</th><th>TARGET<br>(pp)</th><th>Milestone dates</th></tr></thead><tbody>${businessRows}
       <tr><td><strong>Overall Progress</strong><span class="business-value">${escape(money(total))}</span></td><td class="actual">${tablePoints(now.act)}</td><td>${tablePoints(now.plan)}</td><td>—</td></tr></tbody></table></div>
-      <p class="report-note">Current actual estimates and targets are as of ${escape(fmt(today))}; previous-week values are as of ${escape(fmt(previous))}, with actuals estimated rather than saved history. Business values are weighted contributions in percentage points (pp), based on the entered dollar returns.${excluded ? ` ${excluded} production task(s) excluded for invalid schedules.` : ''}${w.ok ? '' : ` Business table unavailable. ${escape(w.message)}`}</p>`;
+      <p class="report-note">Current actual estimates and targets are as of ${escape(fmt(today))}; completed weeks in Latest data use preserved snapshots. Plans are rebased when scope changes would cause a decrease; actuals use current task weights, so gaps can reflect scope changes. Business values are weighted contributions in percentage points (pp).${excluded ? ` ${excluded} production task(s) excluded for invalid schedules.` : ''}${w.ok ? '' : ` Business table unavailable. ${escape(w.message)}`}</p>`;
     return report;
   }
   function buildPrintReport(report=$('print-report'),png=false) {
@@ -702,7 +754,7 @@
         <div class="print-overview-boxes business-overview" style="--columns:${Math.min(4,currentProjects.length+1)}"></div>
         <p class="print-disclosure business-disclosure"></p>
         <div class="overview-key"><span><b>On or ahead</b> Actual ≥ planned</span><span><b>Amber</b> Behind by ≤ 10 percentage points</span><span><b>Red</b> Behind by &gt; 10 percentage points</span><span><b>Unavailable</b> No valid schedule</span></div>
-        <p class="print-disclosure">Actual values are estimates. Status uses unrounded values. Solutions have equal weight in All solutions; production tasks have equal weight within each solution. Informational subtasks and invalid schedules are excluded. All following project charts are schedule-only.</p>`;
+        <p class="print-disclosure">Actual values are estimates using current task weights. Plans are rebased when scope changes would cause a decrease, so gaps can reflect scope changes. Status uses unrounded values. Solutions have equal weight in All solutions; informational subtasks and invalid schedules are excluded. All following project charts are schedule-only.</p>`;
       overview.querySelector('.schedule-overview').innerHTML=currentProjects.map(project=>{
         const m=metrics(project);
         return overviewBox(project.label,m.act,m.plan,m.excluded ? `${m.excluded} excluded: invalid planned dates` : '');
@@ -716,7 +768,8 @@
       const mean=fn=>totals[fn===planned?'plan':'act'];
       const milestones=milestoneTargets.filter(m=>project.id==='__all__' || m.solution===project.id)
         .map(m=>project.id==='__all__' ? milestoneWithSolution(m) : m);
-      const horizon=chartHorizon(valid,milestones);
+      const historyTasks=historyTasksFor(project);
+      const horizon=chartHorizon(valid,milestones,historyTasks);
       const ranges=[];
       if (png) ranges.push(horizon);
       else if (horizon) {
@@ -737,10 +790,10 @@
         <div class="print-status"><span>Actual estimate: ${pct(mean(actual))}</span><span>Planned: ${pct(mean(planned))}</span><span>${valid.length} scheduled production tasks${excluded ? ` · ${excluded} excluded for invalid planned dates` : ''}</span></div>
         <p class="print-legend">Blue: Planned &nbsp; · &nbsp; Orange: Actual estimate &nbsp; · &nbsp; Purple: Milestone</p>
         <div class="print-chart"></div><div class="print-weeks"></div>
-        <p class="print-disclosure">Planned progress follows working-day schedules. Actual history is an estimate interpolated from current status and available actual dates, not saved history. Solutions have equal weight in All solutions; production tasks have equal weight within each solution. Informational subtasks and invalid schedules are excluded.</p>`;
+        <p class="print-disclosure">Planned progress follows working-day schedules and is rebased when scope changes would cause a decrease; actuals use current task weights, so gaps can reflect scope changes. Completed weeks in Latest data use preserved snapshots. Historical actuals are estimates. Informational subtasks and invalid schedules are excluded.</p>`;
         (png && project.id!=='__all__' ? combined : report).appendChild(page);
         const pageMilestones=range ? milestones.filter(m=>date(m.date)>=range.first && (index===ranges.length-1 ? date(m.date)<=range.last : date(m.date)<range.last)) : milestones;
-        chart(valid,pageMilestones,page.querySelector('.print-chart'),page.querySelector('.print-weeks'),png ? 1840 : 1000,range,project.id==='__all__' ? point=>metrics(project,point) : null,png ? (project.id==='__all__' ? 600 : 100) : 260);
+        chart(valid,pageMilestones,page.querySelector('.print-chart'),page.querySelector('.print-weeks'),png ? 1840 : 1000,range,point=>metrics(project,point),png ? (project.id==='__all__' ? 600 : 100) : 260,historyTasks);
       });
     }
     if (png) {
@@ -759,8 +812,8 @@
     ).join('\n');
     const width=1920, slideHeight=1080;
     const reportTypes=[
-      {label:'All solutions - cumulative',suffix:'all-solutions',footer:'Blue: Planned · Orange: Actual estimate · Purple: Milestone · Equal weight per solution; equal task weights within solutions. Actual history is estimated.'},
-      {label:'Individual solutions - combined',suffix:'individual-solutions',footer:'Blue: Planned · Orange: Actual estimate · Purple: Milestone · Equal weight per solution; equal task weights within solutions. Actual history is estimated.'},
+      {label:'All solutions - cumulative',suffix:'all-solutions',footer:'Blue: Planned · Orange: Actual estimate · Purple: Milestone · Plans are rebased for scope changes; actuals use current task weights.'},
+      {label:'Individual solutions - combined',suffix:'individual-solutions',footer:'Blue: Planned · Orange: Actual estimate · Purple: Milestone · Plans are rebased for scope changes; actuals use current task weights.'},
       {label:'Production and business tables',suffix:'tables',footer:''}
     ];
     if (pages.length!==reportTypes.length) throw new Error('Unexpected PNG report layout.');
@@ -839,18 +892,19 @@
     $('warning').hidden=!invalid;
     $('warning').textContent=`${invalid} production task${invalid===1?' has':'s have'} missing, invalid or broken planned dates. Excluded from both chart lines and progress percentages; see task details. Fix these dates in the workbook and refresh.`;
     const w=renderBusiness(), portfolio=weighted(today,w);
-    $('stats').innerHTML=businessView ? valueBox('Business portfolio',portfolio.act,portfolio.plan) : progressBox($('category').value==='__all__' ? selectionLabel : `${selectionLabel} · ${$('category').value}`,production,allSolutions ? metrics({id:'__all__'}) : null);
+    const chartProject={id:allSolutions ? '__all__' : selectionLabel};
+    $('stats').innerHTML=businessView ? valueBox('Business portfolio',portfolio.act,portfolio.plan) : progressBox($('category').value==='__all__' ? selectionLabel : `${selectionLabel} · ${$('category').value}`,production,metrics(chartProject,today,$('category').value));
     $('chart-subtitle').textContent=`${selectionLabel} · ${$('category').value==='__all__'?'All categories':$('category').value} · Week ending Friday`;
     const milestones = milestonesForSelection();
     $('milestones').innerHTML = milestones.map(m=>`<div class="milestone-card"><strong>${escape(m.id)} · ${escape(fmt(date(m.date)))}</strong>${escape(m.scope)}</div>`).join('') || '<p class="muted">No milestones for this category.</p>';
-    chart(valid,milestones,$('chart'),$('weeks'),null,null,allSolutions ? point=>metrics({id:'__all__'},point) : null,260);
+    chart(valid,milestones,$('chart'),$('weeks'),null,null,point=>metrics(chartProject,point,$('category').value),260,historyTasksFor(chartProject,$('category').value));
     if (businessView) {
       $('chart-subtitle').textContent='Business-weighted portfolio · All projects · Scope filters apply only to detailed tasks';
       const allMilestones=milestoneTargets.filter(m=>projects.some(p=>p.id===m.solution)).map(milestoneWithSolution);
       $('milestones').innerHTML=allMilestones.map(m=>`<div class="milestone-card"><strong>${escape(m.id)} · ${escape(fmt(date(m.date)))}</strong>${escape(m.scope)}</div>`).join('');
       if (w.ok) {
         const allTasks=w.entries.filter(e=>e.share>0).flatMap(e=>metrics(e.project).valid);
-        chart(allTasks,allMilestones,$('chart'),$('weeks'),null,null,point=>weighted(point,w));
+        chart(allTasks,allMilestones,$('chart'),$('weeks'),null,null,point=>weighted(point,w),null,historyTasksFor({id:'__all__'}));
       } else {
         $('chart').innerHTML='<div class="empty">Business chart unavailable. '+escape(w.message)+'</div>';
         $('weeks').innerHTML='';

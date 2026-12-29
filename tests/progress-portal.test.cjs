@@ -429,6 +429,123 @@ test('All solutions equally weights solution percentages in numbers and chart da
   assert.match($('chart').innerHTML, /Progress unavailable: every solution needs/);
   assert.equal($('weeks').innerHTML, '');
 });
+test('completed weeks retain their original data across later replans', () => {
+  const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
+  const slice = (start, end) => html.slice(html.indexOf(start), html.indexOf(end, html.indexOf(start)));
+  const historical = ['SOL2', 'SOL3', 'SOL4'].map(id => task({
+    STATUS: 'In Progress', PROGRESS: 0.4, 'PLAN START': '2026-12-14', 'PLAN END': '2027-01-01'
+  }, id));
+  const data = {
+    tasks: historical.map(t => ({ ...t, fields: { ...t.fields, PROGRESS: 0.8, 'PLAN END': '2027-01-08' } })),
+    history: { periods: [{ before: '2026-12-28', mode: 'fixed', asOfDate: '2026-12-29', tasks: historical }] }
+  };
+  const createApi = new Function('data', 'asOf', `
+    ${slice('  const escape =', '  const checkpointSelect =')}
+    const today=date(asOf), checkpointDate='';
+    const projects=['SOL2','SOL3','SOL4'].map(id=>({id,label:id}));
+    const returns={SOL2:'100',SOL3:'200',SOL4:'100'};
+    ${slice('  function metrics(', '  const points=')}
+    ${slice('  function chartHorizon(', '  function overviewBox(')}
+    return {date,metrics,weighted,chart,historyTasksFor};
+  `);
+  const api = createApi(data, '2026-12-29');
+  const lastWeek = api.date('2026-12-25');
+  const baseline = api.metrics({ id: 'SOL2' }, lastWeek);
+  assert.ok(Math.abs(baseline.plan - 2 / 3) < 1e-12);
+  assert.ok(Math.abs(baseline.act - 1 / 3) < 1e-12);
+  const earlier = api.metrics({ id: 'SOL2' }, api.date('2026-12-18'));
+  assert.ok(Math.abs(earlier.plan - 1 / 3) < 1e-12);
+  assert.ok(Math.abs(earlier.act - 1 / 6) < 1e-12);
+  assert.equal(api.metrics({ id: 'SOL2' }, lastWeek, 'Frame').plan, baseline.plan);
+  assert.ok(Number.isNaN(api.metrics({ id: 'SOL2' }, lastWeek, 'New category').plan));
+  assert.ok(Math.abs(api.metrics({ id: '__all__' }, lastWeek).plan - baseline.plan) < 1e-12);
+  assert.ok(Math.abs(api.weighted(lastWeek).act - baseline.act) < 1e-12);
+  assert.equal(api.metrics({ id: 'SOL2' }).act, 0.8);
+  const chart = { innerHTML: '', clientWidth: 1000 }, weeks = { innerHTML: '' };
+  api.chart(data.tasks, [], chart, weeks, null, null, point => api.metrics({ id: 'SOL2' }, point), null, api.historyTasksFor({ id: 'SOL2' }));
+  assert.match(weeks.innerHTML, /Previous week[\s\S]*Planned 66\.7%[\s\S]*Actual estimate 33\.3%/);
+  assert.match(chart.innerHTML, /25 Dec 2026: Planned 66\.7%/);
+  assert.match(chart.innerHTML, /25 Dec 2026: Actual estimate 33\.3%/);
+  const nextWeek = createApi(data, '2027-01-05');
+  const week53 = nextWeek.date('2027-01-01');
+  const beforeRefresh = nextWeek.metrics({ id: 'SOL2' }, week53);
+  data.history.periods.push({ before: '2027-01-04', mode: 'week-end', tasks: data.tasks });
+  data.tasks = data.tasks.map(t => ({ ...t, fields: { ...t.fields, PROGRESS: 0.1, 'PLAN END': '2027-02-01' } }));
+  assert.deepEqual(nextWeek.metrics({ id: 'SOL2' }, week53), beforeRefresh);
+  assert.equal(nextWeek.metrics({ id: 'SOL2' }).act, 0.1);
+  assert.ok(nextWeek.metrics({ id: 'SOL2' }).plan >= beforeRefresh.plan);
+  assert.equal(nextWeek.metrics({ id: 'SOL2' }, nextWeek.date('2027-02-01')).plan, 1);
+  assert.deepEqual(nextWeek.metrics({ id: 'SOL2' }, lastWeek), baseline);
+});
+test('pre-replan W52 figures remain unchanged for each solution', () => {
+  const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
+  const slice = (start, end) => html.slice(html.indexOf(start), html.indexOf(end, html.indexOf(start)));
+  const history = JSON.parse(fs.readFileSync(path.join(sourceDirectory, 'retro', 'history.js'), 'utf8')
+    .match(/^window\.PORTAL_HISTORY = ([\s\S]*);\s*$/)[1]);
+  const data = { tasks: history.periods[0].tasks, history };
+  const api = new Function('data', `
+    ${slice('  const escape =', '  const checkpointSelect =')}
+    const today=date('2026-12-29'), checkpointDate='';
+    const projects=['SOL2','SOL3','SOL4'].map(id=>({id}));
+    ${slice('  function metrics(', '  function weights()')}
+    return {date,metrics};
+  `)(data);
+  const expected = { SOL2: ['22.4', '17.1'], SOL3: ['59.0', '53.3'], SOL4: ['38.9', '26.6'] };
+  for (const [id, values] of Object.entries(expected)) {
+    const result = api.metrics({ id }, api.date('2026-12-25'));
+    assert.deepEqual([(result.plan * 100).toFixed(1), (result.act * 100).toFixed(1)], values);
+  }
+});
+test('scope-adjusted plans never decrease and preserve actuals', () => {
+  const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
+  const slice = (start, end) => html.slice(html.indexOf(start), html.indexOf(end, html.indexOf(start)));
+  const read = (file, variable) => JSON.parse(fs.readFileSync(path.join(sourceDirectory, file), 'utf8')
+    .match(new RegExp(`^window\\.${variable} = ([\\s\\S]*);\\s*$`))[1]);
+  const data = read('portal-data.js', 'PORTAL_DATA');
+  data.history = read('retro/history.js', 'PORTAL_HISTORY');
+  const api = new Function('data', `
+    ${slice('  const escape =', '  const checkpointSelect =')}
+    const today=date('2026-12-29'), checkpointDate='';
+    const projects=['SOL2','SOL3','SOL4'].map(id=>({id}));
+    ${slice('  function metrics(', '  function weights()')}
+    return {date,metrics,taskMetrics,isProduction};
+  `)(data);
+  for (const id of ['SOL2', 'SOL3', 'SOL4', '__all__']) {
+    const categories = id === '__all__' ? ['__all__'] :
+      ['__all__', ...new Set(data.tasks.filter(t => t.solution === id).map(t => t.category))];
+    for (const category of categories) {
+      let previous = api.metrics({ id }, api.date('2026-12-25'), category).plan;
+      if (!Number.isFinite(previous)) continue;
+      for (let point = api.date('2026-12-29'); point <= api.date('2027-04-02');
+        point = point.getTime() === api.date('2026-12-29').getTime() ? api.date('2027-01-08') : new Date(point.getFullYear(), point.getMonth(), point.getDate() + 7)) {
+        const current = api.metrics({ id }, point, category).plan;
+        assert.ok(Number.isFinite(current) && current + 1e-12 >= previous, `${id} ${category}: planned progress fell`);
+        previous = current;
+      }
+      assert.ok(Math.abs(previous - 1) < 1e-12, `${id} ${category}: plan does not reach 100%`);
+    }
+  }
+  const sol4 = api.metrics({ id: 'SOL4' });
+  const raw = api.taskMetrics(data.tasks.filter(t => t.solution === 'SOL4' && api.isProduction(t)));
+  assert.equal((sol4.plan * 100).toFixed(1), '40.4');
+  assert.equal(sol4.act, raw.act);
+});
+test('a completed baseline with new work is explicitly unavailable', () => {
+  const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
+  const slice = (start, end) => html.slice(html.indexOf(start), html.indexOf(end, html.indexOf(start)));
+  const old = task({ 'PLAN START': '2026-12-21', 'PLAN END': '2026-12-25', STATUS: 'Done' });
+  const upcoming = task({ 'PLAN START': '2027-01-04', 'PLAN END': '2027-01-08', STATUS: 'Not Started' });
+  const data = { tasks: [old, upcoming], history: { periods: [{ before: '2026-12-28', mode: 'fixed', asOfDate: '2026-12-29', tasks: [old] }] } };
+  const result = new Function('data', `
+    ${slice('  const escape =', '  const checkpointSelect =')}
+    const today=date('2026-12-29'), checkpointDate='';
+    const projects=[{id:'SOL2'}];
+    ${slice('  function metrics(', '  function weights()')}
+    return metrics({id:'SOL2'});
+  `)(data);
+  assert.ok(Number.isNaN(result.plan));
+  assert.equal(result.act, 0.5);
+});
 test('print report includes cumulative and individual charts with the same task exclusions', () => {
   const html = fs.readFileSync(path.join(sourceDirectory, 'progress-portal.html'), 'utf8');
   const slice = (start, end) => html.slice(html.indexOf(start), html.indexOf(end, html.indexOf(start)));
@@ -752,7 +869,7 @@ test('checkpoint selection loads historical data on demand and reports missing f
   const end = html.indexOf('  const reportingWeek=', start);
   assert.ok(start >= 0 && end > start);
   const bootstrap = `${html.slice(start, end)} return { data, today }; })()`;
-  async function load(search, missing = false) {
+  async function load(search, missing = false, historyRequired = false, history = null) {
     const elements = new Map(), requested = [];
     const element = id => {
       if (!elements.has(id)) elements.set(id, {
@@ -762,9 +879,9 @@ test('checkpoint selection loads historical data on demand and reports missing f
       });
       return elements.get(id);
     };
-    const latest = { tasks: [task({ DETAILS: 'Latest' })] };
+    const latest = { tasks: [task({ DETAILS: 'Latest' })], historyRequired };
     const historical = { asOfDate: '2026-12-11', tasks: [task({ DETAILS: 'Historical' })] };
-    const window = { PORTAL_DATA: latest, PORTAL_RETRO_INDEX: [{ date: '2026-12-11' }], location: { href: `https://example.test/portal.html${search}`, search } };
+    const window = { PORTAL_DATA: latest, PORTAL_HISTORY: history, PORTAL_RETRO_INDEX: [{ date: '2026-12-11' }], location: { href: `https://example.test/portal.html${search}`, search } };
     const document = {
       getElementById: element,
       createElement: () => ({}),
@@ -793,6 +910,12 @@ test('checkpoint selection loads historical data on demand and reports missing f
   assert.equal(missing.result, undefined);
   assert.match(missing.element('checkpoint-error').textContent, /could not be loaded/);
   assert.equal(missing.element('portal-main').hidden, true);
+  const missingBaseline = await load('', false, true);
+  assert.equal(missingBaseline.result, undefined);
+  assert.match(missingBaseline.element('checkpoint-error').textContent, /historical baseline is missing or invalid/);
+  const validBaseline = { periods: [{ before: '2026-12-28', mode: 'fixed', asOfDate: '2026-12-29', tasks: [task()] }] };
+  const preserved = await load('', false, true, validBaseline);
+  assert.equal(preserved.result.data.history, validBaseline);
 });
 test('site entry redirect and page assets resolve within the relocated public folder', () => {
   for (const file of fs.readdirSync(sourceDirectory).filter(file => file.endsWith('.html'))) {

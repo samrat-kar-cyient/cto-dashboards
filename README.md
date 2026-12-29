@@ -123,6 +123,14 @@ from the values in that snapshot, not independently recorded history.
 Structure progress is hidden in historical views because historical structure
 workbooks are not available.
 
+In Latest data, completed weeks through 2026-W52 use the pre-replan dashboard
+snapshot, evaluated as it was on 29 December 2026. Historical actuals are
+estimates, not independently recorded actuals. On later refreshes, the previous
+snapshot is preserved for newly completed weeks; their values are calculated
+as of each week's Friday. Category, cumulative, business and exported views
+use the same history. Keep `retro/history.js`: refresh refuses to discard
+an existing history if that file is missing or invalid.
+
 Existing generated checkpoint snapshots remain available if their source
 workbooks are later removed. To permanently remove a checkpoint, remove its
 generated date-named JavaScript file too and rerun the refresh. Historical data
@@ -146,7 +154,14 @@ included in the existing PDF report.
 The Project selector defaults to **All** for cumulative status across all solutions.
 In schedule view, its numbers and weekly graph average each solution's percentage
 with equal weight: `(SOL2 + SOL3 + SOL4) / 3`. Within each solution, valid production
-tasks retain equal weight, using the same exclusions as individual views.
+tasks retain equal weight, using the same exclusions as individual views. If a
+new scope would reduce planned progress relative to the preceding preserved
+week, the current plan is rebased: the previous value is retained and the
+remaining increase to 100% follows the new schedule's remaining task-weighted
+progress. Actuals continue to use the current task weights, so a gap between
+planned and actual progress can also reflect the scope change. A completed
+100% baseline with newly added work cannot be rebased and is shown as
+unavailable rather than concealing the conflict.
 Unrounded percentages are averaged before display rounding. If any solution has
 no valid scheduled production tasks, cumulative progress is unavailable rather
 than silently dropping that solution from the average.
@@ -192,7 +207,8 @@ New imports of legacy checkpoint workbooks normalize it to `STATUS` and omit
 the removed columns.
 
 Milestone markers are targets, not date overrides. Progress curves use the
-dates in the current saved master workbook. Edit milestone targets in the
+dates in the current saved master workbook, except for the historical
+baselines described above. Edit milestone targets in the
 master workbook's `Milestones` worksheet, then save and run refresh. Its columns
 are `Solution`, `ID`, `Date`, `Scope`, and `Categories`, in that order. Enter
 an Excel date or `YYYY-MM-DD`; Scope may be blank. Leave Categories blank for all categories or

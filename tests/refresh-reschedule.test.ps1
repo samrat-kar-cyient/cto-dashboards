@@ -59,6 +59,38 @@ try {
         $invalidMilestoneReported = $true
     }
     if (-not $invalidMilestoneReported) { throw 'Unknown testing milestone was not reported.' }
+    foreach ($name in @('Get-CheckpointDate', 'Prepare-HistorySnapshots')) {
+        $definition = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $true)
+        Invoke-Expression $definition.Extent.Text
+    }
+    $historyFixture = Join-Path $base 'history-fixture'
+    $historyStaging = Join-Path $historyFixture 'staging'
+    New-Item -ItemType Directory -Path $historyStaging -Force | Out-Null
+    $historyPath = Join-Path $historyFixture 'history.js'
+    $previousPath = Join-Path $historyFixture 'portal-data.js'
+    [IO.File]::WriteAllText($historyPath, 'window.PORTAL_HISTORY = {"periods":[{"before":"2026-12-28","mode":"fixed","asOfDate":"2026-12-29","tasks":[{"id":"original"}]}]};')
+    [IO.File]::WriteAllText($previousPath, 'window.PORTAL_DATA = {"historyRequired":true,"tasks":[{"id":"week53"}]};')
+    if (-not (Prepare-HistorySnapshots $historyPath $historyStaging $previousPath ([datetime]'2026-12-29')) -or
+        (Test-Path -LiteralPath (Join-Path $historyStaging 'history.js'))) {
+        throw 'Same-week refresh changed historical baselines.'
+    }
+    if (-not (Prepare-HistorySnapshots $historyPath $historyStaging $previousPath ([datetime]'2027-01-05'))) {
+        throw 'Following-week refresh did not retain historical baselines.'
+    }
+    $stagedHistory = [IO.File]::ReadAllText((Join-Path $historyStaging 'history.js'))
+    if ($stagedHistory -notmatch '^\s*window\.PORTAL_HISTORY\s*=\s*([\s\S]*?)\s*;\s*$') { throw 'Staged historical baseline is invalid.' }
+    $periods = ($Matches[1] | ConvertFrom-Json).periods
+    if ($periods.Count -ne 2 -or $periods[0].tasks[0].id -ne 'original' -or
+        $periods[1].before -ne '2027-01-04' -or $periods[1].mode -ne 'week-end' -or $periods[1].tasks[0].id -ne 'week53') {
+        throw 'Following-week refresh did not preserve the previous portal snapshot.'
+    }
+    $missingHistoryReported = $false
+    try { Prepare-HistorySnapshots (Join-Path $historyFixture 'missing.js') $historyStaging $previousPath ([datetime]'2027-01-05') }
+    catch {
+        if ($_.Exception.Message -notmatch 'historical baseline is missing') { throw }
+        $missingHistoryReported = $true
+    }
+    if (-not $missingHistoryReported) { throw 'Missing historical baseline was not reported.' }
     $excel = New-Object -ComObject Excel.Application
     $excel.Visible = $false
     $excel.DisplayAlerts = $false
